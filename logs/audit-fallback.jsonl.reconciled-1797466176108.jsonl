@@ -1,0 +1,2 @@
+{"actor":"shell","action":"verify.never-throw-probe","entityType":"audit","entityId":null,"details":{"via":"child","stamp":1797466169830},"droppedAt":"2026-12-17T00:09:36.047Z"}
+{"actor":"verify","action":"verify.synthetic-dead-drop","entityType":"audit","entityId":null,"details":{"stamp":1797466169830},"droppedAt":"2026-12-17T00:09:36.055Z"}
