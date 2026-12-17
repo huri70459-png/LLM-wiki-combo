@@ -1,0 +1,757 @@
+     1→#!/usr/bin/env node
+     2→/**
+     3→ * verify-phase3.mjs — Phase 3 verify suite (blueprint v1.2 §9.5; the Phase 3
+     4→ * slice of what Phase 6 will call verify-capture.mjs, 11 checks — grown to 16
+     5→ * to cover the full gate + memory engine + lifecycle + rollback).
+     6→ *
+     7→ * Run against a LIVE dev server (http://localhost:3000), the SQLite database,
+     8→ * the on-disk vault, and bun module probes. `npm run test` chains
+     9→ * phase0 && phase1 && phase2 && phase3; green before any merge.
+    10→ *
+    11→ * §9.5 acceptance under test:
+    12→ *   "pasting a terminal error creates a note in the right folder with an
+    13→ *    extracted fix and an Action row; a pasted sk-… key is redacted before
+    14→ *    the row exists; the same paste twice inside the fold window folds
+    15→ *    (occurrence count 2, one note); folder summary regenerates on the queue."
+    16→ *
+    17→ * Checks:
+    18→ *  1. Action + RedactionEntry schema present
+    19→ *  2. Redaction unit: default patterns, idempotence, overlap resolution,
+    20→ *     user-configurable patterns, invalid lines never throw (bun probe)
+    21→ *  3. Capture helper units: looksLikeError, deriveCaptureTitle,
+    22→ *     foldHash/normalizeForFold (bun probe)
+    23→ *  4. Router unit: signals, threshold, stopwords, momentum (bun probe)
+    24→ *  5. Redaction before persistence: sk- key capture → placeholder in the note,
+    25→ *     original ONLY in the access-controlled table, bookkeeping GET never
+    26→ *     leaks originals (live)
+    27→ *  6. Audited reveal: POST /api/redaction returns originals + audit row
+    28→ *  7. saveNote entrypoint redaction: PUT with a ghp_ token → redacted content
+    29→ *     + entrySource 'editor' (live)
+    30→ *  8. Routing live: confident folder match + Inbox fallback (never a guess)
+    31→ *  9. Fold: same paste twice → occurrence 2, one note, capture.fold audit,
+    32→ *     redaction accumulates on the folded note
+    33→ * 10. Terminal-error capture → Action row; recovery re-extraction works (LLM)
+    34→ * 11. Action lifecycle: legal walk enforced, illegal transitions 400,
+    35→ *     verified-only resolution counting, audits (live)
+    36→ * 12. Memory engine: capture → COMPRESS_FOLDER on the queue → drain →
+    37→ *     folder.summary Setting row + capture.memory-updated audit + read model
+    38→ * 13. Rollback (§9.14): capture.enabled=false → 503 + memory job fails
+    39→ *     VISIBLY; re-enable → fresh work recompresses (empty-folder no-op too)
+    40→ * 14. Delete eviction: RedactionEntry rows die with the note; Action rows and
+    41→ *     revisions survive (live)
+    42→ * 15. Reclassify: legacy Quick Capture spool through the gate via
+    43→ *     scripts/reclassify-quick-capture.mjs — routing/dedup/redaction metadata,
+    44→ *     migration receipt, capture.migrate audit (bun CLI)
+    45→ * 16. Bridge + UI wiring: bridge methods, shell dispatch, dialog/banner/
+    46→ *     memory card/settings/palette/ribbon/status bar surfaces (static)
+    47→ */
+    48→
+    49→import { spawnSync } from "node:child_process";
+    50→import fs from "node:fs";
+    51→import path from "node:path";
+    52→
+    53→const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    54→const BASE = process.env.SHELL_BASE_URL || "http://localhost:3000";
+    55→
+    56→function loadEnvFile(file) {
+    57→  if (!fs.existsSync(file)) return;
+    58→  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    59→    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    60→    if (m && !(m[1] in process.env)) {
+    61→      let val = m[2].trim();
+    62→      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    63→        val = val.slice(1, -1);
+    64→      }
+    65→      process.env[m[1]] = val;
+    66→    }
+    67→  }
+    68→}
+    69→loadEnvFile(path.join(ROOT, ".env"));
+    70→
+    71→const { PrismaClient } = await import("@prisma/client");
+    72→const db = new PrismaClient();
+    73→
+    74→let passed = 0;
+    75→let failed = 0;
+    76→const failures = [];
+    77→
+    78→function report(name, ok, detail) {
+    79→  const tag = ok ? "PASS" : "FAIL";
+    80→  console.log(`[${tag}] ${name}${detail ? " — " + detail : ""}`);
+    81→  if (ok) passed++;
+    82→  else {
+    83→    failed++;
+    84→    failures.push(name);
+    85→  }
+    86→}
+    87→
+    88→async function api(pathname, init) {
+    89→  // One retry on network failure or 500 (dev-server compile race; every call
+    90→  // here is read-only or idempotent).
+    91→  for (let attempt = 0; attempt < 2; attempt++) {
+    92→    try {
+    93→      const res = await fetch(BASE + pathname, {
+    94→        ...(init ?? {}),
+    95→        signal: AbortSignal.timeout(Number(process.env.VERIFY_TIMEOUT_MS) || 120_000),
+    96→      });
+    97→      const text = await res.text();
+    98→      let json;
+    99→      try {
+   100→        json = JSON.parse(text);
+   101→      } catch {
+   102→        json = { raw: text.slice(0, 200) };
+   103→      }
+   104→      if (res.status === 500 && attempt === 0) {
+   105→        await sleep(1200);
+   106→        continue;
+   107→      }
+   108→      return { status: res.status, json };
+   109→    } catch (err) {
+   110→      if (attempt === 0) {
+   111→        await sleep(1200);
+   112→        continue;
+   113→      }
+   114→      throw err;
+   115→    }
+   116→  }
+   117→  throw new Error(`unreachable: ${pathname}`);
+   118→}
+   119→
+   120→async function post(pathname, body) {
+   121→  return api(pathname, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+   122→}
+   123→async function put(pathname, body) {
+   124→  return api(pathname, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+   125→}
+   126→
+   127→const stamp = Date.now().toString(36);
+   128→
+   129→async function sleep(ms) {
+   130→  return new Promise((r) => setTimeout(r, ms));
+   131→}
+   132→
+   133→async function createNote(title) {
+   134→  for (let attempt = 0; attempt < 3; attempt++) {
+   135→    const res = await post("/api/notes", { title });
+   136→    if (res.json?.id) return res.json;
+   137→    await sleep(800);
+   138→  }
+   139→  throw new Error(`note creation failed after retries: ${title}`);
+   140→}
+   141→
+   142→async function putNote(id, body) {
+   143→  for (let attempt = 0; attempt < 3; attempt++) {
+   144→    const res = await put(`/api/notes/${id}`, body);
+   145→    if (res.status === 200) return res;
+   146→    await sleep(800);
+   147→  }
+   148→  throw new Error(`note update failed after retries: ${id}`);
+   149→}
+   150→
+   151→async function deleteNote(id) {
+   152→  for (let attempt = 0; attempt < 3; attempt++) {
+   153→    const res = await api(`/api/notes/${id}`, { method: "DELETE" });
+   154→    if (res.status === 200 && res.json?.ok === true) return res;
+   155→    await sleep(800);
+   156→  }
+   157→  throw new Error(`note deletion failed after retries: ${id}`);
+   158→}
+   159→
+   160→function bunProbe(code) {
+   161→  const file = path.join(ROOT, "scripts", ".verify-probe.tmp.mjs");
+   162→  fs.writeFileSync(file, code);
+   163→  try {
+   164→    const run = spawnSync("bun", [file], {
+   165→      encoding: "utf8",
+   166→      cwd: ROOT,
+   167→      env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL },
+   168→    });
+   169→    const out = run.stdout + run.stderr;
+   170→    try {
+   171→      return JSON.parse(out.slice(out.indexOf("PROBE ") + 6).split("\n")[0]);
+   172→    } catch {
+   173→      return { __error: out.slice(0, 400) };
+   174→    }
+   175→  } finally {
+   176→    try { fs.rmSync(file, { force: true }); } catch { /* best effort */ }
+   177→  }
+   178→}
+   179→
+   180→// Fake-but-realistic secrets for the redaction checks.
+   181→const SK_KEY = "sk-PROJabc123defGHIjklMNOpqrSTU";
+   182→const GHP_KEY = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456";
+   183→
+   184→// Suite bookkeeping
+   185→const createdNoteIds = [];
+   186→const createdFolderIds = [];
+   187→const settingsTouched = [];
+   188→const jobScaffoldIds = [];
+   189→
+   190→async function main() {
+   191→  // ---- connectivity
+   192→  try {
+   193→    const ping = await fetch(BASE + "/api/notes?flat=1");
+   194→    if (!ping.ok) throw new Error(`status ${ping.status}`);
+   195→  } catch (err) {
+   196→    console.error(`Server not reachable at ${BASE} (${err.message}). Start the dev server first.`);
+   197→    process.exit(2);
+   198→  }
+   199→
+   200→  // ---- pre-state
+   201→  const foldersBefore = await db.folder.findMany({ select: { id: true, name: true } });
+   202→  const inboxFolderBefore = foldersBefore.find((f) => f.name === "Inbox") ?? null;
+   203→  const llmWikiFolder = foldersBefore.find((f) => f.name === "LLM-Wiki") ?? null;
+   204→
+   205→  // ---- warmups (dev-server compile race: double-pass side-effect-free probes)
+   206→  {
+   207→    const warmups = [
+   208→      ["GET", "/api/capture", null],
+   209→      ["POST", "/api/capture", { text: "" }], // 400 text-required
+   210→      ["GET", "/api/actions", null],
+   211→      ["GET", "/api/redaction?noteId=__warmup__", null],
+   212→      ["POST", "/api/redaction", {}], // 400
+   213→      ["POST", "/api/jobs", { action: "drain" }],
+   214→      ["PUT", "/api/actions/__warmup__", { status: "verified" }], // 404
+   215→    ];
+   216→    for (let pass = 0; pass < 2; pass++) {
+   217→      for (const [method, p, body] of warmups) {
+   218→        try {
+   219→          await fetch(BASE + p, {
+   220→            method,
+   221→            ...(body !== null ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+   222→          });
+   223→        } catch {
+   224→          /* warming only */
+   225→        }
+   226→      }
+   227→    }
+   228→  }
+   229→
+   230→  // ---- 1. schema
+   231→  {
+   232→    const actionCols = (await db.$queryRawUnsafe(`PRAGMA table_info(Action)`)).map((c) => c.name);
+   233→    const redCols = (await db.$queryRawUnsafe(`PRAGMA table_info(RedactionEntry)`)).map((c) => c.name);
+   234→    const actionOk = ["id", "noteId", "kind", "status", "summary", "detail", "result"].every((c) => actionCols.includes(c));
+   235→    const redOk = ["id", "noteId", "placeholder", "patternName", "original", "entrySource"].every((c) => redCols.includes(c));
+   236→    report("1. Action + RedactionEntry schema present", actionOk && redOk, `Action: ${actionCols.length} cols, RedactionEntry: ${redCols.length} cols`);
+   237→  }
+   238→
+   239→  // ---- 2. redaction unit (bun probe)
+   240→  {
+   241→    const p = bunProbe(`
+   242→import { redactText, parsePatternsSetting, DEFAULT_REDACTION_PATTERNS, resolveRedactionPatterns } from ${JSON.stringify(path.join(ROOT, "src/lib/privacy-redactor"))};
+   243→import { PrismaClient } from "@prisma/client";
+   244→const db = new PrismaClient();
+   245→const sample = [
+   246→  "key sk-PROJabc123defGHIjklMNOpqrSTU here",
+   247→  "token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456 there",
+   248→  "aws AKIAIOSFODNN7EXAMPLE",
+   249→  "auth Bearer abcdefghijklmnopqrstuvwxyz123456=",
+   250→  "-----BEGIN RSA PRIVATE KEY-----\\nMIIB\\n-----END RSA PRIVATE KEY-----",
+   251→].join("\\n");
+   252→const pass = redactText(sample, DEFAULT_REDACTION_PATTERNS);
+   253→const again = redactText(pass.text, DEFAULT_REDACTION_PATTERNS);
+   254→const overlap = redactText("Bearer sk-PROJabc123defGHIjklMNOpqrSTU tail", DEFAULT_REDACTION_PATTERNS);
+   255→const invalid = parsePatternsSetting("Good: sk-[a-z]+\\n: no name\\nBad: ([unclosed\\n# comment\\nAlso Good: AKIA[0-9A-Z]{16}");
+   256→// user-configurable patterns override defaults
+   257→await db.setting.upsert({ where: { key: "redaction.patterns" }, update: { value: "Envoy key: envoy_[A-Za-z0-9]{10,}" }, create: { key: "redaction.patterns", value: "Envoy key: envoy_[A-Za-z0-9]{10,}" } });
+   258→const custom = await resolveRedactionPatterns();
+   259→const customPass = redactText("leak envoy_abc123defgh here", custom);
+   260→await db.setting.delete({ where: { key: "redaction.patterns" } }).catch(() => {});
+   261→console.log("PROBE " + JSON.stringify({
+   262→  count: pass.count,
+   263→  allGone: !pass.text.includes("sk-PROJ") && !pass.text.includes("ghp_") && !pass.text.includes("AKIA") && !pass.text.includes("Bearer abc") && !pass.text.includes("BEGIN RSA"),
+   264→  placeholders: (pass.text.match(/\\[REDACTED:[^\\]]+\\]/g) ?? []).length,
+   265→  idempotent: again.count === 0,
+   266→  overlapCount: overlap.count,
+   267→  overlapKept: overlap.text.includes("[REDACTED:Bearer token-1]") && !overlap.text.includes("[REDACTED:OpenAI-style key-1]"),
+   268→  invalidSkipped: invalid.length === 2 && invalid[0].name === "Good" && invalid[1].name === "Also Good",
+   269→  customName: custom[0]?.name ?? null,
+   270→  customWorks: customPass.count === 1 && customPass.text.includes("[REDACTED:Envoy key-1]"),
+   271→}));
+   272→await db.$disconnect();
+   273→`);
+   274→    const ok =
+   275→      p.count === 5 &&
+   276→      p.allGone === true &&
+   277→      p.placeholders === 5 &&
+   278→      p.idempotent === true &&
+   279→      p.overlapCount === 1 &&
+   280→      p.overlapKept === true &&
+   281→      p.invalidSkipped === true &&
+   282→      p.customName === "Envoy key" &&
+   283→      p.customWorks === true;
+   284→    report("2. redaction unit (defaults, idempotence, overlap, user patterns)", ok,
+   285→      `replaced=${p.count}/${p.placeholders}, idempotent=${p.idempotent}, overlap=${p.overlapCount} keptBearer=${p.overlapKept}, invalid-skipped=${p.invalidSkipped}, custom=${p.customName}/${p.customWorks}`);
+   286→  }
+   287→
+   288→  // ---- 3. capture helper units (bun probe)
+   289→  {
+   290→    const p = bunProbe(`
+   291→import { looksLikeError, deriveCaptureTitle, foldHash, normalizeForFold } from ${JSON.stringify(path.join(ROOT, "src/lib/capture"))};
+   292→const pyErr = "Traceback (most recent call last):\\n  File \\"app.py\\", line 42, in start\\nModuleNotFoundError: No module named 'flask'\\nexit code 1";
+   293→const prose = "Someone said the word error in a sentence about tea.";
+   294→console.log("PROBE " + JSON.stringify({
+   295→  errTrue: looksLikeError(pyErr),
+   296→  errFalse: looksLikeError(prose),
+   297→  titleFirstLine: deriveCaptureTitle("# Some heading\\nbody text"),
+   298→  titleExplicit: deriveCaptureTitle("ignored", "My explicit title"),
+   299→  titleFallback: deriveCaptureTitle("   \\n\\n  ").startsWith("Capture "),
+   300→  foldNorm: normalizeForFold("  a\\n\\n  b  c \\t") === "a b c",
+   301→  foldStable: foldHash("  a  b ") === foldHash("a\\nb"),
+   302→}));
+   303→`);
+   304→    const ok =
+   305→      p.errTrue === true && p.errFalse === false &&
+   306→      p.titleFirstLine === "Some heading" && p.titleExplicit === "My explicit title" &&
+   307→      typeof p.titleFallback === "boolean" && p.titleFallback === true &&
+   308→      p.foldNorm === true && p.foldStable === true;
+   309→    report("3. capture helper units (error sniff, titles, fold identity)", ok,
+   310→      `error=${p.errTrue}/${p.errFalse}, titles=${p.titleFirstLine}/${p.titleExplicit}, fold=${p.foldNorm}/${p.foldStable}`);
+   311→  }
+   312→
+   313→  // ---- 4. router unit (bun probe)
+   314→  {
+   315→    const p = bunProbe(`
+   316→import { rankFolders, ROUTE_CONFIDENCE_THRESHOLD, scoreFolderProfile } from ${JSON.stringify(path.join(ROOT, "src/lib/capture-router"))};
+   317→const profiles = [
+   318→  { id: "f1", name: "LLM-Wiki", noteTitles: ["LLM Wiki", "Memory tier 3"], captureCount: 0 },
+   319→  { id: "f2", name: "New folder", noteTitles: [], captureCount: 0 },
+   320→  { id: "f3", name: "Adventurer", noteTitles: ["Campaign log"], captureCount: 3 },
+   321→];
+   322→const ranked = rankFolders("notes about the llm wiki ingest pipeline", profiles);
+   323→const gibberish = rankFolders("xyzzy plugh qumba frobnicate", profiles);
+   324→const momentum = scoreFolderProfile("anything at all", profiles[2]);
+   325→console.log("PROBE " + JSON.stringify({
+   326→  top: ranked[0]?.folderId ?? null,
+   327→  topScore: +(ranked[0]?.score ?? 0).toFixed(2),
+   328→  threshold: ROUTE_CONFIDENCE_THRESHOLD,
+   329→  signals: ranked[0]?.signals ?? [],
+   330→  gibName: gibberish[0]?.name ?? null,
+   331→  gibScore: +(gibberish[0]?.score ?? 0).toFixed(3),
+   332→  stopwordSafe: rankFolders("new folder new folder", profiles)[0]?.folderId !== "f2",
+   333→  momentum: +momentum.score.toFixed(3),
+   334→  momentumSignals: momentum.signals,
+   335→}));
+   336→`);
+   337→    const ok =
+   338→      p.top === "f1" && p.topScore >= p.threshold &&
+   339→      p.signals.some((s) => s.startsWith("name:")) &&
+   340→      p.gibScore < p.threshold &&
+   341→      p.stopwordSafe === true &&
+   342→      p.momentum > 0 && p.momentumSignals.some((s) => s.startsWith("momentum:"));
+   343→    report("4. router unit (signals, threshold, stopwords, momentum)", ok,
+   344→      `top=${p.top}@${p.topScore} (bar ${p.threshold}), gibberish=${p.gibScore}, stopwords-safe=${p.stopwordSafe}, momentum=${p.momentum}`);
+   345→  }
+   346→
+   347→  // ---- 5. redaction before persistence (live gate)
+   348→  let redactionNoteId = null;
+   349→  {
+   350→    const res = await post("/api/capture", {
+   351→      text: `Deployment checklist probe ${stamp}\nkeep this API key safe: ${SK_KEY}\ndone.`,
+   352→    });
+   353→    const noteId = res.json?.note?.id ?? null;
+   354→    const okStatus = res.status === 200 && res.json?.ok === true && res.json?.folded === false;
+   355→    const redactedOk = res.json?.redacted === 1;
+   356→    const note = noteId ? (await api(`/api/notes/${noteId}`)).json : null;
+   357→    const contentOk =
+   358→      note &&
+   359→      note.content.includes("[REDACTED:OpenAI-style key-1]") &&
+   360→      !note.content.includes(SK_KEY) &&
+   361→      note.properties?.redacted === "1";
+   362→    const entries = await db.redactionEntry.findMany({ where: { noteId } });
+   363→    const rowOk = entries.length === 1 && entries[0].original === SK_KEY && entries[0].entrySource === "capture";
+   364→    const bookkeeping = await api(`/api/redaction?noteId=${noteId}`);
+   365→    const bookOk = bookkeeping.json?.count === 1 && !JSON.stringify(bookkeeping.json).includes(SK_KEY);
+   366→    if (noteId) createdNoteIds.push(noteId);
+   367→    redactionNoteId = noteId;
+   368→    report("5. redaction before persistence (sk- key never survives the gate)", okStatus && redactedOk && contentOk && rowOk && bookOk,
+   369→      `http=${res.status}, redacted=${res.json?.redacted}, placeholder=${contentOk ? "in note" : "MISSING"}, entry=${entries.length}/${rowOk}, bookkeeping-leaks=${bookOk ? "no" : "YES"}`);
+   370→  }
+   371→
+   372→  // ---- 6. audited reveal
+   373→  if (redactionNoteId) {
+   374→    const reveal = await post("/api/redaction", { action: "reveal", noteId: redactionNoteId });
+   375→    const auditRows = await db.auditEvent.findMany({
+   376→      where: { action: "redaction.reveal", entityId: redactionNoteId },
+   377→      orderBy: { createdAt: "desc" },
+   378→      take: 1,
+   379→    });
+   380→    const ok =
+   381→      reveal.json?.ok === true &&
+   382→      reveal.json?.count === 1 &&
+   383→      reveal.json?.entries?.[0]?.original === SK_KEY &&
+   384→      auditRows.length === 1;
+   385→    report("6. reveal original is audited (never silent, never irreversible)", ok,
+   386→      `returned=${reveal.json?.count}, original-ok=${reveal.json?.entries?.[0]?.original === SK_KEY}, audit=${auditRows.length}`);
+   387→  } else {
+   388→    report("6. reveal original is audited (never silent, never irreversible)", false, "skipped: no redaction note from check 5");
+   389→  }
+   390→
+   391→  // ---- 7. saveNote entrypoint redaction
+   392→  {
+   393→    const note = await createNote(`Redaction save probe ${stamp}`);
+   394→    createdNoteIds.push(note.id);
+   395→    await putNote(note.id, { content: `plain body\n\ntoken: ${GHP_KEY}\n` });
+   396→    const after = (await api(`/api/notes/${note.id}`)).json;
+   397→    const entries = await db.redactionEntry.findMany({ where: { noteId: note.id } });
+   398→    const ok =
+   399→      after.content.includes("[REDACTED:GitHub token-1]") &&
+   400→      !after.content.includes(GHP_KEY) &&
+   401→      entries.length === 1 &&
+   402→      entries[0].entrySource === "editor" &&
+   403→      after.properties?.redacted === "1";
+   404→    report("7. saveNote entrypoint redaction (editor save, entrySource=editor)", ok,
+   405→      `placeholder=${after.content.includes("[REDACTED:GitHub token-1]")}, rows=${entries.length}, frontmatter=${after.properties?.redacted ?? "missing"}`);
+   406→  }
+   407→
+   408→  // ---- 8. routing live (confident + fallback)
+   409→  let routedNoteId = null;
+   410→  {
+   411→    const confident = await post("/api/capture", {
+   412→      text: `LLM Wiki ingest pipeline probe ${stamp}: how the wiki compiles sources and queries grounded answers.`,
+   413→    });
+   414→    const gibberish = await post("/api/capture", { text: `xyzzy plugh qumba frobnicate probe ${stamp} zzk` });
+   415→    const cJson = confident.json;
+   416→    const gJson = gibberish.json;
+   417→    const cOk =
+   418→      confident.status === 200 && cJson?.route?.fallback === false && cJson?.route?.confidence >= 0.45 &&
+   419→      (llmWikiFolder ? cJson?.route?.folderId === llmWikiFolder.id : true) && cJson?.route?.folderName === "LLM-Wiki";
+   420→    const gOk = gibberish.status === 200 && gJson?.route?.fallback === true && gJson?.route?.folderName === "Inbox";
+   421→    if (cJson?.note?.id) createdNoteIds.push(cJson.note.id);
+   422→    if (gJson?.note?.id) createdNoteIds.push(gJson.note.id);
+   423→    routedNoteId = cJson?.note?.id ?? null;
+   424→    // the routed note is mirrored to the vault (Phase 1 integration) — root
+   425→    // resolves exactly like the engine: Setting override, else <cwd>/vault
+   426→    const vaultRootRow = await db.setting.findUnique({ where: { key: "vault.root" } });
+   427→    const vaultRoot = vaultRootRow?.value ?? path.join(ROOT, "vault");
+   428→    const mirror = routedNoteId ? await db.vaultMirror.findUnique({ where: { noteId: routedNoteId } }) : null;
+   429→    const vaultOk = mirror ? fs.existsSync(path.join(vaultRoot, mirror.vaultPath)) : false;
+   430→    report("8. routing live: confident folder match + Inbox fallback", cOk && gOk && vaultOk,
+   431→      `confident=${cJson?.route?.folderName}@${cJson?.route?.confidence} (fallback=${cJson?.route?.fallback}), fallback=${gJson?.route?.folderName}, vault-mirrored=${vaultOk}`);
+   432→  }
+   433→
+   434→  // ---- 9. fold live (occurrence 2, one note, redaction accumulates)
+   435→  let foldNoteId = null;
+   436→  {
+   437→    const body = `fold probe ${stamp} zwq\nwatermark secret ${GHP_KEY}\nplain tail`;
+   438→    const first = await post("/api/capture", { text: body });
+   439→    const second = await post("/api/capture", { text: `fold probe ${stamp} zwq\nwatermark secret  ${GHP_KEY}\nplain tail` }); // whitespace moved
+   440→    const fJson = first.json;
+   441→    const sJson = second.json;
+   442→    if (fJson?.note?.id) createdNoteIds.push(fJson.note.id);
+   443→    foldNoteId = fJson?.note?.id ?? null;
+   444→    const note = foldNoteId ? (await api(`/api/notes/${foldNoteId}`)).json : null;
+   445→    const sameNote = sJson?.folded === true && sJson?.note?.id === foldNoteId && sJson?.occurrences === 2;
+   446→    const frontmatterOk =
+   447→      note && note.properties?.occurrences === "2" && note.properties?.lastOccurrenceAt != null;
+   448→    const entries = await db.redactionEntry.findMany({ where: { noteId: foldNoteId } });
+   449→    const entriesOk = entries.length === 2; // one per pass — originals accumulate with the count
+   450→    const foldAudit = await db.auditEvent.count({ where: { action: "capture.fold", entityId: foldNoteId } });
+   451→    const notesWithHash = foldNoteId ? await db.note.count({ where: { content: { contains: `captureHash: ${note.properties?.captureHash}` } } }) : 0;
+   452→    report("9. fold: same paste twice inside the window folds to one note", sameNote && frontmatterOk && entriesOk && foldAudit === 1 && notesWithHash === 1,
+   453→      `folded=${sJson?.folded}, occurrences=${sJson?.occurrences}, frontmatter=${frontmatterOk ? "x2" : "MISSING"}, redaction rows=${entries.length}, fold-audit=${foldAudit}, notes-with-hash=${notesWithHash}`);
+   454→  }
+   455→
+   456→  // ---- 10. terminal error capture → Action row + recovery re-extraction
+   457→  let errorNoteId = null;
+   458→  {
+   459→    const errText = [
+   460→      `$ python app.py`,
+   461→      `Traceback (most recent call last):`,
+   462→      `  File "app.py", line 42, in start`,
+   463→      `    import flask`,
+   464→      `ModuleNotFoundError: No module named 'flask'`,
+   465→      `exit code 1`,
+   466→    ].join("\n");
+   467→    const res = await post("/api/capture", { text: errText, title: `Flask import error probe ${stamp}` });
+   468→    const json = res.json;
+   469→    if (json?.note?.id) createdNoteIds.push(json.note.id);
+   470→    errorNoteId = json?.note?.id ?? null;
+   471→    const rowOk = !!json?.action && ["suggested", "detected"].includes(json.action.status);
+   472→    const rows = errorNoteId ? await db.action.findMany({ where: { noteId: errorNoteId } }) : [];
+   473→    // recovery path: re-run extraction for the note (also lands a fresh row)
+   474→    const rerun = errorNoteId ? await post("/api/actions", { noteId: errorNoteId }) : { status: 0, json: {} };
+   475→    const rerunOk = rerun.status === 200 && rerun.json?.action?.status === "suggested" && typeof rerun.json.action.summary === "string";
+   476→    report("10. terminal-error capture → Action row + recovery re-extraction (LLM)", rowOk && rerunOk,
+   477→      `capture-action=${json?.action?.status ?? "none"} ("${(json?.action?.summary ?? "").slice(0, 60)}"), db-rows=${rows.length}, re-extract=${rerun.status}/${rerun.json?.action?.status ?? rerun.json?.error}`);
+   478→  }
+   479→
+   480→  // ---- 11. action lifecycle + verified-only counting
+   481→  {
+   482→    // two fresh rows: one walks to verified, one walks to attempted→failed→attempted
+   483→    const rows = errorNoteId ? await db.action.findMany({ where: { noteId: errorNoteId }, orderBy: { createdAt: "asc" } }) : [];
+   484→    const suggested = rows.find((r) => r.status === "suggested" || r.status === "detected");
+   485→    if (!suggested) {
+   486→      report("11. action lifecycle + verified-only counting", false, "no walkable row from check 10");
+   487→    } else {
+   488→      const illegal1 = await put(`/api/actions/${suggested.id}`, { status: "verified" }); // suggested → verified is illegal
+   489→      const attempt = await put(`/api/actions/${suggested.id}`, { status: "attempted" });
+   490→      const illegal2 = await put(`/api/actions/${suggested.id}`, { status: "suggested" }); // attempted → suggested is illegal
+   491→      const verify = await put(`/api/actions/${suggested.id}`, { status: "verified", result: "pip install flask — app boots" });
+   492→      const illegal3 = await put(`/api/actions/${suggested.id}`, { status: "failed" }); // verified is terminal
+   493→      const walkOk = attempt.status === 200 && verify.status === 200 && verify.json?.resolved === true;
+   494→      const gatesOk = illegal1.status === 400 && illegal2.status === 400 && illegal3.status === 400;
+   495→      // failed → attempted (retry) on a second row
+   496→      let retryOk = true;
+   497→      if (rows.length >= 2) {
+   498→        const second = rows[rows.length - 1];
+   499→        const toFail = await put(`/api/actions/${second.id}`, { status: "failed", result: "did not work" });
+   500→        const retry = await put(`/api/actions/${second.id}`, { status: "attempted" });
+   501→        retryOk = toFail.status === 200 && retry.status === 200;
+   502→      }
+   503→      const info = await api("/api/capture");
+   504→      const stats = info.json?.stats?.actions;
+   505→      const countingOk =
+   506→        stats && stats.resolved === (stats.byStatus?.verified ?? -1) && stats.resolved >= 1;
+   507→      const audits = await db.auditEvent.count({
+   508→        where: { action: "action.status", entityId: errorNoteId },
+   509→      });
+   510→      report("11. action lifecycle: legal walk, illegal 400s, verified-only counting", walkOk && gatesOk && retryOk && countingOk && audits >= 3,
+   511→        `walk=${walkOk}, gates=${gatesOk ? "3×400" : "BROKEN"}, retry=${retryOk}, resolved=${stats?.resolved} (verified-only=${countingOk}), audits=${audits}`);
+   512→    }
+   513→  }
+   514→
+   515→  // ---- 12. memory engine (COMPRESS_FOLDER on the Phase 0 queue)
+   516→  {
+   517→    // check 8's capture already enqueued COMPRESS_FOLDER for the LLM-Wiki folder
+   518→    const folderId = routedNoteId ? ((await api(`/api/notes/${routedNoteId}`)).json?.folderId ?? null) : null;
+   519→    const jobEnqueued = folderId
+   520→      ? await db.jobQueue.findFirst({
+   521→          where: { kind: "COMPRESS_FOLDER", status: { in: ["pending", "running", "done"] }, payload: { contains: `"folderId":"${folderId}"` } },
+   522→          orderBy: { createdAt: "desc" },
+   523→        })
+   524→      : null;
+   525→    // drain (our pass or the 15 s background worker — both are real drainers)
+   526→    await post("/api/jobs", { action: "drain", max: 20 });
+   527→    let summaryRow = null;
+   528→    for (let i = 0; i < 40 && !summaryRow; i++) {
+   529→      summaryRow = folderId
+   530→        ? await db.setting.findUnique({ where: { key: `folder.summary:${folderId}` } })
+   531→        : null;
+   532→      if (!summaryRow) await sleep(1000);
+   533→    }
+   534→    const parsed = summaryRow ? JSON.parse(summaryRow.value) : null;
+   535→    const memoryAudit = await db.auditEvent.count({ where: { action: "capture.memory-updated", entityId: folderId } });
+   536→    const info = await api("/api/capture");
+   537→    const readModelOk =
+   538→      info.json?.enabled === true &&
+   539→      typeof info.json?.foldWindowHours === "number" &&
+   540→      Array.isArray(info.json?.recent) &&
+   541→      info.json.recent.length > 0 &&
+   542→      Array.isArray(info.json?.folderSummaries) &&
+   543→      info.json.folderSummaries.some((f) => f.folderId === folderId);
+   544→    report("12. memory engine: folder summary regenerates on the queue", !!jobEnqueued && !!parsed?.summary && memoryAudit >= 1 && readModelOk,
+   545→      `job=${!!jobEnqueued}, summary=${(parsed?.summary ?? "").slice(0, 50).replace(/\n/g, " ")}…, audit=${memoryAudit}, read-model=${readModelOk}`);
+   546→  }
+   547→
+   548→  // ---- 13. rollback (§9.14): capture.enabled=false
+   549→  {
+   550→    // The probe folder name deliberately shares NO tokens with any capture
+   551→    // text below (the first run taught us: a re-capture that mentions the
+   552→    // probe folder's name routes INTO it, and the "empty folder" assertion
+   553→    // goes vacuous).
+   554→    const probeFolder = await post("/api/folders", { name: `Quarantine zone ${stamp}`, parentId: null });
+   555→    const folderId = probeFolder.json?.id;
+   556→    if (folderId) createdFolderIds.push(folderId);
+   557→    // disable
+   558→    settingsTouched.push("capture.enabled");
+   559→    await put("/api/settings", { key: "capture.enabled", value: "false" });
+   560→    const gated = await post("/api/capture", { text: `rollback probe ${stamp} should not persist` });
+   561→    const gatedOk = gated.status === 503 && gated.json?.error === "capture-disabled";
+   562→    // the memory engine must refuse to run while disabled — visibly
+   563→    const job = await post("/api/jobs", { action: "enqueue", kind: "COMPRESS_FOLDER", payload: { folderId }, dedupKey: `rollback-probe-${folderId}-${stamp}` });
+   564→    const jobId = job.json?.job?.id;
+   565→    if (jobId) jobScaffoldIds.push(jobId);
+   566→    await post("/api/jobs", { action: "drain", max: 20 });
+   567→    const jobRow = jobId ? await db.jobQueue.findUnique({ where: { id: jobId } }) : null;
+   568→    const visibleFail =
+   569→      !!jobRow && jobRow.status !== "done" && (jobRow.lastError ?? "").includes("capture pipeline disabled");
+   570→    // re-enable → fresh capture re-enqueues fresh work; the emptied probe
+   571→    // folder gets an honest no-op summary from a fresh job
+   572→    await put("/api/settings", { key: "capture.enabled", value: "true" });
+   573→    const reCapture = await post("/api/capture", { text: `LLM Wiki capture pipeline re-enabled — fresh work follows` });
+   574→    if (reCapture.json?.note?.id) createdNoteIds.push(reCapture.json.note.id);
+   575→    const job2 = await post("/api/jobs", {
+   576→      action: "enqueue",
+   577→      kind: "COMPRESS_FOLDER",
+   578→      payload: { folderId },
+   579→      dedupKey: `rollback-probe2-${folderId}-${stamp}`,
+   580→    });
+   581→    if (job2.json?.job?.id) jobScaffoldIds.push(job2.json.job.id);
+   582→    await post("/api/jobs", { action: "drain", max: 20 });
+   583→    let emptySummary = null;
+   584→    for (let i = 0; i < 40; i++) {
+   585→      emptySummary = await db.setting.findUnique({ where: { key: `folder.summary:${folderId}` } });
+   586→      if (emptySummary) break;
+   587→      await sleep(1000);
+   588→    }
+   589→    const emptyParsed = emptySummary ? JSON.parse(emptySummary.value) : null;
+   590→    const emptyOk = emptyParsed?.noteCount === 0 && /no notes in this folder/i.test(emptyParsed?.summary ?? "");
+   591→    const reOk = reCapture.status === 200 && reCapture.json?.ok === true;
+   592→    report("13. rollback: disabled pipeline 503s, memory job fails VISIBLY, re-enable recovers", gatedOk && visibleFail && reOk && emptyOk,
+   593→      `gate=${gated.status}/${gated.json?.error}, job-visible-fail=${visibleFail} ("${(jobRow?.lastError ?? "").slice(0, 40)}…"), re-capture=${reOk}, empty-folder-summary=${emptyOk}`);
+   594→  }
+   595→
+   596→  // ---- 14. delete eviction (secrets die with the note; actions/revisions survive)
+   597→  {
+   598→    const beforeEntries = await db.redactionEntry.count({ where: { noteId: foldNoteId } });
+   599→    const actionCount = errorNoteId ? await db.action.count({ where: { noteId: errorNoteId } }) : 0;
+   600→    if (foldNoteId) await deleteNote(foldNoteId);
+   601→    if (errorNoteId) await deleteNote(errorNoteId);
+   602→    const entriesAfter = await db.redactionEntry.count({ where: { noteId: foldNoteId } });
+   603→    const actionsAfter = errorNoteId ? await db.action.count({ where: { noteId: errorNoteId } }) : 0;
+   604→    const revisions = await db.noteRevision.count({ where: { noteId: errorNoteId, source: "delete" } });
+   605→    report("14. delete eviction: redaction rows die with the note; actions + revisions survive",
+   606→      beforeEntries >= 2 && entriesAfter === 0 && actionCount > 0 && actionsAfter === actionCount && revisions >= 1,
+   607→      `redaction rows ${beforeEntries}→${entriesAfter}, actions ${actionCount}→${actionsAfter} (survive), delete-revision=${revisions}`);
+   608→  }
+   609→
+   610→  // ---- 15. reclassify: legacy Quick Capture spool through the gate (CLI)
+   611→  {
+   612→    // Build a legacy spool via direct DB insert — the OLD app appended through
+   613→    // saveNote before Phase 3 existed, so raw secrets could sit in the spool;
+   614→    // inserting directly simulates that pre-Phase-3 state honestly.
+   615→    const spoolTitle = `Reclassify spool ${stamp}`;
+   616→    const spoolBody = [
+   617→      `# ${spoolTitle}`,
+   618→      ``,
+   619→      `_A frictionless capture point. Quick Capture app appends here._`,
+   620→      ``,
+   621→      `## [2026-12-15T10:15:00]`,
+   622→      ``,
+   623→      `LLM Wiki note about the ingest pipeline and how compilation works`,
+   624→      ``,
+   625→      `---`,
+   626→      ``,
+   627→      `## [2026-12-16T18:30:00]`,
+   628→      ``,
+   629→      `Deploy failed; the deploy bot leaked ${SK_KEY} in its output. xyzzy plugh frobnicate ${stamp}.`,
+   630→      ``,
+   631→      `---`,
+   632→      ``,
+   633→    ].join("\n");
+   634→    const spool = await db.note.create({
+   635→      data: { title: spoolTitle, content: spoolBody, type: "markdown", tags: "", order: Date.now() },
+   636→    });
+   637→    const spoolNoteId = spool.id; // NOT createdNoteIds: pre-gate raw data, special cleanup below
+   638→
+   639→    // run the committed migration CLI (no --prune: assert the receipt body too)
+   640→    const run = spawnSync("bun", ["scripts/reclassify-quick-capture.mjs", "--note", spool.id], {
+   641→      encoding: "utf8",
+   642→      cwd: ROOT,
+   643→      env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL },
+   644→    });
+   645→    const out = (run.stdout ?? "") + (run.stderr ?? "");
+   646→
+   647→    // only notes the migration created (scoped by createdAt — earlier suite
+   648→    // captures are still alive here and must not be mistaken for migrants)
+   649→    const migrated = await db.note.findMany({
+   650→      where: { tags: "capture", createdAt: { gte: spool.createdAt } },
+   651→    });
+   652→    const wikiOne = migrated.find((n) => n.content.includes("compilation works"));
+   653→    const deployOne = migrated.find((n) => n.content.includes("Deploy failed"));
+   654→    const spoolAfter = await db.note.findUnique({ where: { id: spool.id } });
+   655→    const receiptOk = !!spoolAfter && spoolAfter.content.includes("migrated") && !spoolAfter.content.includes("## [");
+   656→    const wikiRouted = wikiOne ? (await api(`/api/notes/${wikiOne.id}`)).json : null;
+   657→    const wikiRoutedOk = wikiRouted?.folderId === llmWikiFolder?.id && wikiRouted?.properties?.route === "LLM-Wiki";
+   658→    const deployRedacted = deployOne ? !(await db.note.findUnique({ where: { id: deployOne.id } })).content.includes(SK_KEY) : false;
+   659→    const migrationEntries = deployOne ? await db.redactionEntry.findMany({ where: { noteId: deployOne.id, entrySource: "migration" } }) : [];
+   660→    const migrateAudit = await db.auditEvent.count({ where: { action: "capture.migrate", entityId: spool.id } });
+   661→    const cliOk = run.status === 0 && out.includes("migrated spool");
+   662→    for (const n of migrated) if (!createdNoteIds.includes(n.id)) createdNoteIds.push(n.id);
+   663→    // the spool itself is pre-gate data with a RAW secret: delete WITHOUT the
+   664→    // API's delete-snapshot (the snapshot would persist the secret into
+   665→    // NoteRevision — the one place the gate must never write it). No mirror
+   666→    // row exists (it was never exported), and no revisions exist (its content
+   667→    // never changed through any audited path).
+   668→    await db.note.delete({ where: { id: spoolNoteId } }).catch(() => undefined);
+   669→    await db.noteRevision.deleteMany({ where: { noteId: spoolNoteId } }).catch(() => undefined);
+   670→    await db.redactionEntry.deleteMany({ where: { noteId: spoolNoteId } }).catch(() => undefined);
+   671→    report("15. reclassify: legacy spool through the gate (routing + dedup + redaction metadata)", cliOk && receiptOk && wikiRoutedOk && deployRedacted && migrationEntries.length === 1 && migrateAudit === 1,
+   672→      `cli=${run.status}, receipt=${receiptOk}, routed=${wikiRouted?.properties?.route ?? "MISSING"}, secret-redacted=${deployRedacted}, migration-entries=${migrationEntries.length}, audit=${migrateAudit}`);
+   673→  }
+   674→
+   675→  // ---- 16. bridge + UI wiring (static)
+   676→  {
+   677→    const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+   678→    const bridge = read("public/apps/bridge.js");
+   679→    const pane = read("src/components/obsidian/app-pane.tsx");
+   680→    const app = read("src/components/obsidian/obsidian-app.tsx");
+   681→    const modal = read("src/components/obsidian/capture-modal.tsx");
+   682→    const banner = read("src/components/obsidian/capture-banner.tsx");
+   683→    const sidebar = read("src/components/obsidian/right-sidebar.tsx");
+   684→    const settings = read("src/components/obsidian/settings-modal.tsx");
+   685→    const palette = read("src/components/obsidian/command-palette.tsx");
+   686→    const status = read("src/components/obsidian/status-bar.tsx");
+   687→    const ribbon = read("src/components/obsidian/ribbon.tsx");
+   688→    const editor = read("src/components/obsidian/editor-pane.tsx");
+   689→    const quickApp = read("public/apps/capture/index.html");
+   690→    const bridgeOk = bridge.includes("capture: (text, title)") && bridge.includes("getCaptureInfo");
+   691→    const dispatchOk = pane.includes("case 'capture'") && pane.includes("case 'getCaptureInfo'");
+   692→    const hotkeyOk = app.includes("e.altKey") && app.includes("'capture'") && app.includes("<CaptureModal />");
+   693→    const modalOk = fs.existsSync(path.join(ROOT, "src/components/obsidian/capture-modal.tsx")) && modal.includes("Ctrl+Enter");
+   694→    const bannerOk = banner.includes("Reveal original") && banner.includes("verified") && editor.includes("<CaptureBanner");
+   695→    const sidebarOk = sidebar.includes("CaptureMemoryCard") && sidebar.includes("folderSummaries");
+   696→    const settingsOk = settings.includes("CaptureSettings") && settings.includes("redaction.patterns") && settings.includes("capture.enabled");
+   697→    const paletteOk = palette.includes("Quick capture") && palette.includes("Re-run fix extraction");
+   698→    const statusOk = status.includes("capture:");
+   699→    const ribbonOk = ribbon.includes("Quick capture");
+   700→    const quickAppOk = quickApp.includes("ObsidianShell.capture(") && !quickApp.includes("saveNote(");
+   701→    report("16. bridge + UI wiring (dialog, banner, memory card, settings, palette, status, ribbon, app)",
+   702→      bridgeOk && dispatchOk && hotkeyOk && modalOk && bannerOk && sidebarOk && settingsOk && paletteOk && statusOk && ribbonOk && quickAppOk,
+   703→      `bridge=${bridgeOk}, dispatch=${dispatchOk}, hotkey=${hotkeyOk}, banner=${bannerOk}, memory-card=${sidebarOk}, settings=${settingsOk}, palette=${paletteOk}, status=${ribbonOk && statusOk}, quick-app=${quickAppOk}`);
+   704→  }
+   705→
+   706→  // ---- cleanup (restore pristine state; failures here do not void checks)
+   707→  {
+   708→    const cleanupNotes = async () => {
+   709→      for (const id of createdNoteIds) {
+   710→        try { await deleteNote(id); } catch { /* already gone */ }
+   711→      }
+   712→    };
+   713→    await cleanupNotes();
+   714→    for (const fid of createdFolderIds) {
+   715→      try {
+   716→        await db.setting.deleteMany({ where: { key: `folder.summary:${fid}` } });
+   717→      } catch { /* best effort */ }
+   718→      try { await api(`/api/folders?id=${fid}`, { method: "DELETE" }); } catch { /* best effort */ }
+   719→    }
+   720→    // the Inbox fallback folder: delete if THIS suite created it and it is now empty
+   721→    if (!inboxFolderBefore) {
+   722→      const inbox = await db.folder.findFirst({ where: { name: "Inbox" } });
+   723→      if (inbox) {
+   724→        const remaining = await db.note.count({ where: { folderId: inbox.id } });
+   725→        if (remaining === 0) {
+   726→          await db.setting.deleteMany({ where: { key: `folder.summary:${inbox.id}` } }).catch(() => undefined);
+   727→          try { await api(`/api/folders?id=${inbox.id}`, { method: "DELETE" }); } catch { /* best effort */ }
+   728→        }
+   729→      }
+   730→    }
+   731→    // scaffolding job rows from the rollback check (test fixtures, not history)
+   732→    for (const id of jobScaffoldIds) {
+   733→      try { await db.jobQueue.delete({ where: { id } }); } catch { /* best effort */ }
+   734→    }
+   735→    // settings rows this suite wrote — restore pristine
+   736→    for (const key of settingsTouched) {
+   737→      try { await db.setting.delete({ where: { key } }); } catch { /* best effort */ }
+   738→    }
+   739→    // done COMPRESS_FOLDER history rows created by this suite's captures fold
+   740→    // into the next real capture (enqueueFolderCompress prunes them) — left as
+   741→    // operational history per the Phase 0 contract.
+   742→    console.log("[cleanup] notes/folders/settings restored");
+   743→  }
+   744→
+   745→  console.log(`\nphase3: ${passed} passed, ${failed} failed${failed ? " — " + failures.join("; ") : ""}`);
+   746→  process.exit(failed === 0 ? 0 : 1);
+   747→}
+   748→
+   749→main()
+   750→  .catch(async (err) => {
+   751→    console.error("suite crashed:", err);
+   752→    process.exit(1);
+   753→  })
+   754→  .finally(async () => {
+   755→    await db.$disconnect();
+   756→  });
+   757→

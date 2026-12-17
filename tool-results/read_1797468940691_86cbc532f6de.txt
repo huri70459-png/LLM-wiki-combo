@@ -1,0 +1,302 @@
+   425→
+   426→---
+   427→Task ID: 13 (build 3 AI-powered apps: Image-to-Note, Voice Capture, Cover Art)
+   428→Agent: Z.ai Code (main)
+   429→Task: Build AI-powered apps using VLM, ASR, and image generation
+   430→
+   431→Work Log:
+   432→- Created server-side AI lib `src/lib/ai.ts` (server-only, z-ai-web-dev-sdk):
+   433→  - describeImage({image, mime, prompt}) → zai.chat.completions.createVision
+   434→  - transcribeAudio({audio}) → zai.audio.asr.create({file_base64})
+   435→  - generateImage({prompt, size}) → zai.images.generations.create → returns base64
+   436→- Built 3 API routes:
+   437→  - POST /api/vision/describe — takes {image, mime, prompt}, returns {description}
+   438→  - POST /api/asr/transcribe — takes {audio}, returns {text}
+   439→  - POST /api/image/generate — takes {prompt, size}, returns {base64}
+   440→- Added 3 bridge methods (bridge.js + app-pane.tsx): describeImage, transcribeAudio, generateImage
+   441→- Built 3 apps:
+   442→
+   443→  1. Image to Note (/apps/image-to-note/index.html) — "🖼️ Image to Note" [ai]
+   444→     - Upload (click), drag & drop, or paste (Ctrl+V) an image
+   445→     - "Describe image" → describeImage(base64, mime, prompt) → VLM returns a description
+   446→     - Editable description + auto-suggested title (from first line)
+   447→     - "Save as note" → createNote + saveNote (markdown with embedded data:image + description) + openNote
+   448→
+   449→  2. Voice Capture (/apps/voice/index.html) — "🎙️ Voice Capture" [ai]
+   450→     - Big mic button (pulse animation while recording)
+   451→     - Uses browser MediaRecorder API (audio/webm;opus preferred)
+   452→     - Live timer; stop → converts blob to base64 → transcribeAudio(base64) → ASR returns text
+   453→     - Audio preview + editable transcription + auto title
+   454→     - "Save as note" → createNote + saveNote + openNote
+   455→
+   456→  3. Cover Art (/apps/cover-art/index.html) — "🎨 Cover Art" [ai]
+   457→     - 3-step flow: pick a note (dropdown from listNotes) → write prompt (auto-prompt button fills from note title) → generate
+   458→     - 4 size options (1024² / 1344×768 / 768×1344 / 1440×720)
+   459→     - "Generate" → generateImage(prompt, size) → returns base64 PNG → preview
+   460→     - "Save to note" (appends ![cover](data:image/png;base64,...) to existing or creates new) + openNote
+   461→     - "Download" the generated image
+   462→     - Progress bar while generating (10-20s)
+   463→
+   464→- Registered all 3 via POST /api/apps (new "ai" category)
+   465→- Verified:
+   466→  - All 3 apps served (200)
+   467→  - All 3 API routes respond (400 on empty body = correct validation)
+   468→  - REAL image generation test: POST /api/image/generate with prompt "A minimalist purple crystal on a dark background" → returned ok:true, base64 length 137,900 (a real 137KB JPEG starting with /9j/)
+   469→  - Cover Art app launched in-browser: note picker + prompt input + size options + Generate button all rendered, bridge connected
+   470→  - Server persistent; survived browser session
+   471→
+   472→Stage Summary:
+   473→- 3 AI-powered apps bring the total to 23 mounted apps across 11 categories (new: ai)
+   474→- Bridge now exposes 16 RPC methods: openNote, searchNotes, listNotes, getNote, saveNote, createNote, queryWiki, ingestWiki, auditWiki, describeImage, transcribeAudio, generateImage, getVaultStats, getGraph, getApps, openApp (+ on/emit events)
+   475→- The full AI pipeline is proven: image generation API returns a real 137KB JPEG via z-ai-web-dev-sdk
+   476→- Cover Art UI verified in-browser
+   477→- All 3 apps reusable: any future app can call describeImage/transcribeAudio/generateImage via the bridge
+   478→
+   479→---
+   480→Task ID: 14 (build 2 AI apps: Read Aloud / TTS, Video Understanding)
+   481→Agent: Z.ai Code (main)
+   482→Task: Build TTS app that reads notes aloud + video-understanding app
+   483→
+   484→Work Log:
+   485→- Added 2 functions to src/lib/ai.ts:
+   486→  - speak({text, voice, speed, format}) → zai.audio.tts.create → returns base64 WAV/MP3
+   487→  - understandVideo({videoUrl, prompt}) → zai.chat.completions.createVision (model: glm-4.6v, video_url content type) → returns description
+   488→- Built 2 API routes:
+   489→  - POST /api/tts/speak — takes {text, voice, speed, format}, returns {base64, format}
+   490→  - POST /api/video/understand — takes {videoUrl, prompt}, returns {description}
+   491→- Added 2 bridge methods (bridge.js + app-pane.tsx): speak, understandVideo
+   492→
+   493→- Built 2 apps:
+   494→
+   495→  1. Read Aloud (/apps/tts/index.html) — "🔊 Read Aloud" [ai]
+   496→     - Note picker (listNotes → dropdown → "Load" fetches the note's text into the textarea)
+   497→     - Editable text area + live word count + estimated duration (words / 2.5 / speed)
+   498→     - Voice selector (tongtong / male / female) + speed slider (0.5-2.0×) + format (WAV/MP3)
+   499→     - "🔊 Speak" → speak(text, voice, speed, format) → returns base64 audio → plays in <audio> element (autoplay)
+   500→     - "Download audio" + "Attach to note" (appends the audio as a data: URI to the current note)
+   501→     - Verified in-browser: note picker + text area + voice/speed/format controls + Speak button all rendered, bridge connected
+   502→
+   503→  2. Video Understanding (/apps/video/index.html) — "🎬 Video Understanding" [ai]
+   504→     - URL input (public video URL — the model fetches it; local files not supported)
+   505→     - Prompt textarea with 5 preset buttons (Summarise / List people / Extract text / Mood & tone / Flag unusual)
+   506→     - "🎬 Analyze video" → understandVideo(url, prompt) → returns the VLM's analysis
+   507→     - Progress bar while analyzing (15-40s depending on video length)
+   508→     - Editable result + auto title (from URL pathname) + "Save as note" (createNote + saveNote with source URL + analysis)
+   509→     - Note about the public-URL requirement
+   510→
+   511→- Registered both via POST /api/apps → 25 apps total
+   512→- Verified:
+   513→  - Both apps served (200)
+   514→  - Both API routes respond (400 on empty body = correct validation)
+   515→  - REAL TTS test: POST /api/tts/speak with "Hello from the Obsidian shell…" → returned ok:true, base64 length 288,448 (a real ~216KB WAV file)
+   516→  - Read Aloud launched in-browser: all UI elements rendered, bridge connected
+   517→  - Server persistent; survived browser session
+   518→
+   519→Stage Summary:
+   520→- 2 new AI apps bring the total to 25 mounted apps across 11 categories
+   521→- The ai category now has 5 apps: Image to Note (VLM), Voice Capture (ASR), Cover Art (image gen), Read Aloud (TTS), Video Understanding (video VLM)
+   522→- Bridge now exposes 18 RPC methods: openNote, searchNotes, listNotes, getNote, saveNote, createNote, queryWiki, ingestWiki, auditWiki, describeImage, transcribeAudio, generateImage, speak, understandVideo, getVaultStats, getGraph, getApps, openApp (+ on/emit events)
+   523→- Full AI pipeline proven: TTS returns real 216KB WAV audio via z-ai-web-dev-sdk
+   524→- All 5 AI capabilities of the SDK are now wired into the shell: VLM, ASR, image generation, TTS, video understanding
+   525→
+   526→---
+   527→Task ID: 15 (build 2 AI image apps: Image Search, Image Edit)
+   528→Agent: Z.ai Code (main)
+   529→Task: Build image-search (find images for notes) + image-edit (modify existing images)
+   530→
+   531→Work Log:
+   532→- Added 2 functions to src/lib/ai.ts:
+   533→  - searchImages({query, count}) → spawns `z-ai image-search` CLI (ZAI's in-house image search), parses JSON output, returns results [{original_url, caption, source, dimensions}]
+   534→  - editImage({image, prompt, size}) → zai.images.generations.edit({prompt, images:[{url}], size}) → returns base64 PNG (image can be a URL or data:base64 URL)
+   535→- Built 2 API routes:
+   536→  - POST /api/image/search — takes {query, count}, returns {results}
+   537→  - POST /api/image/edit — takes {image, prompt, size}, returns {base64}
+   538→- Added 2 bridge methods (bridge.js + app-pane.tsx): searchImages, editImage
+   539→
+   540→- Built 2 apps:
+   541→
+   542→  1. Image Search (/apps/image-search/index.html) — "🔎 Image Search" [ai]
+   543→     - Search box + count selector (6/9/12) + "attach to" note picker
+   544→     - "Search" → searchImages(query, count) → grid of results (image thumbnail + caption + source + dimensions)
+   545→     - Click a result → modal with full image + caption + 4 actions: Copy URL / Download / Insert in note / Open original
+   546→     - "Insert in note" → appends ![caption](url) to an existing note or creates a new one + openNote
+   547→     - Verified in-browser: search box + note picker + grid rendered, bridge connected
+   548→     - REAL API test: POST /api/image/search "purple crystal abstract" count 3 → returned 3 real results with OSS-hosted URLs (z-cdn.chatglm.cn) + captions (amethyst crystal, 3D crystalline texture, glowing gem)
+   549→
+   550→  2. Image Edit (/apps/image-edit/index.html) — "✨ Image Edit" [ai]
+   551→     - Source image: upload (click/drag/paste Ctrl+V) OR paste a URL
+   552→     - 6 preset edit buttons: Watercolor / Pencil sketch / Sunset bg / Oil painting / Anime style / Remove bg
+   553→     - Custom prompt input + size selector (Square/Wide/Tall)
+   554→     - "✨ Edit image" → editImage(image, prompt, size) → returns base64 PNG → preview
+   555→     - "Re-edit" / "Download" / "Save to note" (appends to existing or creates new) + note picker
+   556→     - Progress bar while editing (10-20s)
+   557→
+   558→- Registered both via POST /api/apps → 27 apps total
+   559→- Verified: both apps served (200); both API routes respond (400 on empty body); REAL image-search API returns 3 results with captions + OSS URLs; Image Search app launched in-browser (search box + grid + note picker rendered, bridge connected); server persistent
+   560→
+   561→Stage Summary:
+   562→- 2 new AI apps bring the total to 27 mounted apps across 11 categories
+   563→- The ai category now has 7 apps: Image to Note (VLM), Voice Capture (ASR), Cover Art (image gen), Read Aloud (TTS), Video Understanding (video VLM), Image Search (web image search), Image Edit (image editing)
+   564→- Bridge now exposes 20 RPC methods: openNote, searchNotes, listNotes, getNote, saveNote, createNote, queryWiki, ingestWiki, auditWiki, describeImage, transcribeAudio, generateImage, searchImages, editImage, speak, understandVideo, getVaultStats, getGraph, getApps, openApp (+ on/emit events)
+   565→- Full image pipeline proven: image-search returns real web images via CLI spawning; image-edit uses the SDK's images.generations.edit
+   566→- All 7 z-ai-web-dev-sdk modalities are now wired into the shell
+   567→
+   568→---
+   569→Task ID: 16 (finish 4 shell-level features after session recovery)
+   570→Agent: Z.ai Code (main)
+   571→Task: Resume interrupted build — complete app-to-app messaging, pinning favourites to the ribbon, an app store manager, and a unified command bar
+   572→
+   573→Work Log:
+   574→- Recovered workspace from uploaded tar (bun install, dev server on :3000, DB intact with 27 apps)
+   575→- Found partial state from the interrupted session: app-bus.ts written, AppPane handlers (sendToApp/broadcast/listOpenApps) present, but cleanup + bridge methods missing
+   576→
+   577→1. App-to-app messaging (finished)
+   578→  - app-pane.tsx: moved unregisterApp cleanup into its own effect (stable deps) — the old placement ran cleanup on every store update, silently emptying the bus
+   579→  - app-pane.tsx: added a retroactive registration probe (same-origin) so panes re-register after hot reloads without iframe reloads
+   580→  - src/lib/app-bus.ts: sendToApp now prefers an instance other than the sender's own tab; broadcast excludes by tabId (not appId), so a second instance of the same app correctly receives messages
+   581→  - public/apps/bridge.js: added sendToApp(appId, data), broadcast(data), listOpenApps() + documented on('app-message', d => {from, to, data})
+   582→  - Echo Bridge app: new app-to-app messaging demo card (listOpenApps / sendToApp / broadcast) + app-message logging
+   583→  - main-content.tsx: app panes now stay MOUNTED (hidden) when their tab is inactive — open apps stay alive in background so the bus has someone to talk to
+   584→  - Verified in-browser: 2x Echo Bridge + 2x Whiteboard open → listOpenApps returned 4; sendToApp A→B and B→A delivered; broadcast delivered to all except sender's tab; closing a tab removed exactly that registration; switching tabs kept the bus intact
+   585→
+   586→2. Pinning favourites
+   587→  - Setting key "pinnedApps" (comma-separated app ids) via existing Setting model — no schema change
+   588→  - ribbon.tsx: usePinnedAppIds() hook; pinned apps render as emoji buttons under a divider (Obsidian plugin-ribbon style), active state tracks the open tab
+   589→  - Apps panel: pin toggle per app (Pin icon, purple when pinned, appears on hover)
+   590→  - Verified: pin Whiteboard → setting persisted → ribbon shows 🎨 button → click launches app with bridge connected
+   591→
+   592→3. App store manager (app-manager-modal.tsx)
+   593→  - Two-pane modal: left list of all 27 apps (disabled ones dimmed with OFF badge), right editor (icon, name, url, category, description) with Save / Delete / Launch / Enable-disable toggle / reorder arrows / Add app
+   594→  - API: GET /api/apps?all=1 returns all incl. disabled; PUT /api/apps/[id] now accepts order
+   595→  - queries.ts: useAllApps + useUpdateApp hooks (both invalidate enabled+all caches)
+   596→  - store.ts: modal type 'appmanager' (replaced unused 'applaunc'/'addapp'); wired into obsidian-app.tsx; opens from the Apps panel grid button + command palette
+   597→  - Verified: rename → toast + list update; disable → OFF badge + excluded from GET /api/apps but present in ?all=1; reorder swap confirmed via API and restored; palette command opens the manager
+   598→
+   599→4. Unified command bar (command-palette.tsx)
+   600→  - Every mounted app is a launchable command ("Open Whiteboard", category hint, description keywords) via useApps()
+   601→  - New commands: "Apps: Manage mounted apps", "Apps: Show apps panel"
+   602→  - Recently-used tracking: last 8 command ids in localStorage (obs.recentCmds), shown as a Recent group at top when query is empty
+   603→  - Fixed latent palette bug: commands that open another modal (graph/wiki/settings/app manager) were instantly closed by the palette's own closeModal — palette now only closes itself if the command didn't switch modals
+   604→  - Verified: typing "whiteboard" → Open Whiteboard → Enter launches; reopen shows it in Recent; "manage" → Apps: Manage mounted apps → opens the manager
+   605→
+   606→- TypeScript: all touched files type-clean (fixed two pre-existing errors in touched files: audit.mutateAsync({}) → (), pin command activeNoteId null-guard)
+   607→- Preview check: ready (port 3000, HTTP 200); dev server persistent
+   608→
+   609→Stage Summary:
+   610→- Shell now has true multi-app plumbing: background app panes, a tab-scoped message bus, pinned favourites, a full app-manager CRUD modal, and a command palette that launches all 27 apps with recents
+   611→- Bridge now exposes 23 RPC methods: openNote, searchNotes, listNotes, getNote, saveNote, createNote, queryWiki, ingestWiki, auditWiki, describeImage, transcribeAudio, generateImage, searchImages, editImage, speak, understandVideo, getVaultStats, getGraph, getApps, openApp, sendToApp, broadcast, listOpenApps (+ on/emit events)
+   612→- App-to-app messaging proven bidirectionally between two live instances of the same app
+   613→
+   614→---
+   615→Task ID: 17 (Phase 0 — Trust Substrate, blueprint v1.2 §9.2)
+   616→Agent: Z.ai Code (main)
+   617→Task: Install the Brain OS trust plane: NoteRevision + AuditEvent + JobQueue models, never-throw audit with JSONL dead-drop, durable job queue with leases/backoff/dead-letter, bootstrap migration, verify suite (fixes F1, F8)
+   618→
+   619→Work Log:
+   620→- Schema: added 3 models to prisma/schema.prisma (additive db push, no data loss). NoteRevision deliberately has NO relation to Note — revision rows outlive note deletion (deletes stay recoverable). AuditEvent is append-only with status ok|dead-dropped|reconciled. JobQueue: kind, payload, dedupKey (unique), attempts/maxAttempts, runAfter, lockedAt/By, lastError
+   621→- src/lib/audit.ts: recordAudit (never-throw; DB failure appends to logs/audit-fallback.jsonl), reconcileAuditDeadDrop (replays + rotates to .reconciled-<ts>.jsonl), snapshotRevision (sha256 snapshots on content change + delete), listAuditEvents/auditEventStats/revisionStats read model
+   622→- src/lib/jobs.ts: enqueueJob (dedupKey folding), claimJob ($transaction lease: status pending, runAfter due, lockedAt null-or-stale), completeJob, failJob (30 s × 2^(n-1) backoff, dead-letter at maxAttempts), requeueStaleJobs (5-min lease reclaim), jobStats/recentJobs
+   623→- src/lib/job-worker.ts: handler registry (unregistered kinds never claimed), built-in REINDEX_FOLDER (gap-free note ordering + audit) and SYNC_VAULT (idempotent no-op until Phase 1 vault.ts), drainJobs pass, startJobWorker (15 s interval, globalThis singleton, unref'd)
+   624→- Boot hook: src/lib/trust-boot.ts ensureTrustBoot() invoked once per process from the root layout (async server component) and /api/jobs — src/instrumentation.ts was tried FIRST and REJECTED: the dev server compiles the /instrumentation entry for every runtime and node builtins do not resolve there (bare "crypto" → module not found, node:crypto → UnhandledSchemeError), wedging every route at 500. Layout-based boot runs in the plain nodejs runtime and works; documented in blueprint v1.2 §9.2
+   625→- Wired the note mutation paths: POST/PATCH /api/notes (audit), PUT /api/notes/[id] (one revision of previous state + one audit per content-changing save; metadata-only saves audit with revision:false), DELETE /api/notes/[id] (delete snapshot + audit), POST /api/wiki/ingest (wiki.ingest / -completed / -failed + stub revision on the compile transition)
+   626→- New routes: GET/POST /api/jobs (enqueue|drain|reconcile-audit|reclaim-leases), GET /api/audit (trail + stats + dead-drop probe)
+   627→- scripts/seed-initial-revisions.mjs: idempotent bootstrap — 46/46 notes got source:"migration" revisions + revision.bootstrap audit event; rerun created 0
+   628→- scripts/verify-phase0.mjs: 12-check committed suite (npm run test), live-server + direct-SQLite: schema presence, bootstrap idempotency, create/save/metadata/delete lifecycle (exactly-one semantics), valid job completes, failing job dead-letters, retry→backoff→dead chain, dedupKey folding, never-throw dead-drop under injected DB failure (bun child with bad DATABASE_URL), dead-drop replay+rotation
+   629→- Debugging: snapshotRevision signature mismatch (routes called 3-arg, lib took 1 object — silently swallowed by the never-throw guard, caught via dev.log warnings); jobs route imported drainJobs from the wrong module (not exported from jobs.ts); suite sent POST instead of PUT to /api/notes/[id] (405)
+   630→- Result: npm run test → 12/12 PASS. tsc: no new errors from Phase 0 files (3 pre-existing errors in untouched files remain). eslint on all Phase 0 files: clean. Preview: ready
+   631→
+   632→Stage Summary:
+   633→- Every note save now writes exactly one revision row + one audit event; deletes are recoverable from the revision chain; the 46 pre-existing notes carry migration revisions so history is continuous from day one
+   634→- Durable queue: jobs lease, back off exponentially (30 s → 60 s → 120 s), dead-letter visibly with lastError; dedupKey folds duplicate enqueues; stale leases reclaim on boot/pass
+   635→- Audit never throws: DB failures dead-drop to JSONL and replay on boot; reconciliation verified end-to-end (write → replay → rotate)
+   636→- Verification culture installed (blueprint §11 step 4): one committed verify suite per phase, merged as it lands — Phase 0's 12 checks are the seed of Phase 6's verify-trust.mjs (15 checks)
+   637→- Bridge surface unchanged: 23 methods + events; all 27 apps transparently audited through the same HTTP routes
+   638→
+   639→---
+   640→Task ID: 18 (Phase 1 — Local-First Vault, blueprint v1.2 §9.3)
+   641→Agent: Z.ai Code (main)
+   642→Task: Mirror the vault to real .md files with two-way sync: src/lib/vault.ts engine, chokidar watcher (500 ms debounce), 409 conflict gating + inline three-way merge UI, boot reconciliation <5 s for 1,000 notes, sha256 attachment extraction, verify suite (fixes F2)
+   643→
+   644→Work Log:
+   645→- Schema (additive db push): Note.vaultSyncStatus (pending|synced|conflict|failed, default pending → first boot exports everything) + VaultMirror model (noteId unique, vaultPath unique, baseContent = the exact bytes last agreed by both sides, baseHash for move detection, status in_sync|conflict). Like NoteRevision, VaultMirror has NO relation to Note — mirror rows outlive note deletion so deletes propagate even across a crash
+   646→- src/lib/vault.ts (engine, relative imports so verify scripts can probe it standalone):
+   647→  - render: managed YAML frontmatter (id/title/folder/tags/pinned/type/createdAt/updatedAt) + user properties preserved; body byte-stable round-trip via the existing parseNote/serializeNote
+   648→  - assets: data: URIs extracted to <root>/.attachments/<sha256>.<ext> (dedup'd, atomic), /api/vault/attachment/<name> refs rewritten to .attachments/ on export and back on import so the web editor renders them
+   649→  - writes: tmp-file + atomic rename (.name.tmp-<pid>-<ts>, dot-prefixed so the watcher ignores them); echo guard remembers self-write hashes (120 s TTL)
+   650→  - threeWayMerge: zero-dependency line-level diff3 (common prefix/suffix trim + LCS on the middle, 4M-cell guard, conservative big-hunk fallback); one-sided fast paths; overlapping hunks → clean:false → 409
+   651→  - reconcileVault: worker pool over notes → export/import/auto-merge/conflict decision tree vs base; file MOVE detection (missing at known path + unclaimed disk file with matching baseHash → keep the disk location, adopt folder); orphan-mirror sweep runs BEFORE external import (DB is authoritative for existence — a deleted note's file must be swept, never re-imported); external .md files imported as notes + normalized to our frontmatter; bulk mirror creates via chunked createMany (5 txns instead of 1,000); grouped status flush
+   652→  - syncNoteToDisk / removeNoteFromVault: targeted hooks; SYNC_VAULT job is the durable fallback; all mutating ops serialize through one runExclusive chain (globalThis)
+   653→  - chokidar v6 watcher: 500 ms awaitWriteFinish debounce, serial drain queue, self-write echo guard, add → external import, change → targeted two-way, unlink → mirrored deletion (unchanged note) or re-export (DB ahead)
+   654→- Trust-plane wiring: trust-boot now runs bootVaultReconcile() then startVaultWatcher() before recording system.boot (vault stats in the boot audit); job-worker SYNC_VAULT is a real handler ({noteId}|{deletedNoteId}|{} payload modes); all vault ops audit (vault.reconcile/import/disk-delete/conflict/conflict-resolved/config)
+   655→- Routes: GET /api/vault (status: counts + conflicts + last reconcile), POST /api/vault (sync|resolve|watch|config), GET /api/vault/conflict/[noteId] (base/ours/theirs + clean-merge suggestion), GET /api/vault/attachment/[name] (regex-validated sha256 names, immutable cache)
+   656→- Note routes: PUT gates content saves on conflicted notes with 409 {error:'vault-conflict'} and mirrors every save to disk (job fallback on direct-write failure); POST/PATCH re-mirror after create/metadata changes (title/pinned/type live in frontmatter); DELETE propagates to disk + mirror rows
+   657→- UI (§9.12 inline, never modal): editor-pane shows an amber conflict banner (Keep app version / Keep disk version / Merge… → three read-only panes BASE/OURS/THEIRS + editable merged textarea) driven by the 409; save pauses while the banner is up; status-bar vault indicator (synced / N pending / N conflicts, click to reconcile, tooltip shows VAULT_ROOT); command palette "Vault: Sync local vault now"; queries: fetchJSON now attaches status+payload to errors, useVaultStatus (15 s poll) / useVaultSync / useVaultResolve
+   658→- Config/rollback (§9.14): VAULT_ROOT + VAULT_ENABLED env with Setting-row overrides (vault.root / vault.enabled), default <cwd>/vault; watcher start/stop via API; DB stays authoritative at all times
+   659→- scripts/verify-phase1.mjs: 13-check committed suite (npm run test chains phase0 && phase1): schema, full-sync mirror parity, frontmatter round-trip, no tmp leftovers, watcher import (content + disk-sync revision), external .md import (audited), DB→disk export, 409 conflict state + gated PUT + three-way detail endpoint, conflict resolution (theirs) + audit + gate lift, threeWayMerge unit checks (bun child probe), delete propagation both directions, data-URI asset extraction + attachment route, and the performance gate: 1,000 notes reconciled in 739-742 ms (criterion <5 s) with full cleanup via the engine itself (orphan sweep leaves 0 files / 0 mirrors)
+   660→- Debugging (real bugs found by the suite, not by inspection):
+   661→  - runExclusive DEADLOCK: processWatchEvent wrapped itself in runExclusive and called syncNoteToDisk (also chained) → circular wait wedged the whole engine on the first mirrored-file watcher event. Fix: split syncNoteToDiskInner (chain-free) for the watcher
+   662→  - updatedAt drift: the post-export vaultSyncStatus write fires Prisma @updatedAt, so raw renders of an untouched note permanently differed from base by one line → every reconcile re-exported, and disk-deletions were misjudged as "DB ahead" (file resurrected instead of note deleted). Fix: normalizeForCompare strips the updatedAt line for every ours/theirs/base comparison; updatedAt-only drift is normalized onto disk so base := exact disk bytes holds
+   663→  - 1,000 mirror creates as single-row write transactions → SQLite socket timeouts (36 failed exports) + 102 s reconcile. Fix: chunked createMany + grouped updateMany → 739 ms, 0 failed
+   664→  - orphan-mirror sweep ran AFTER external import → deleted notes' files were re-imported and collided on the vaultPath unique index, crashing the cleanup reconcile. Fix: sweep first (DB-authoritative-for-existence), swept files read as null in the import loop
+   665→  - threeWayMerge returns merged:"" for non-clean merges → resolve-without-content could apply an empty document. Fix: suggestedMerge only when clean; resolveConflict rejects empty/absent merged content
+   666→  - dev-server compile race (pre-existing): the FIRST request through a freshly-compiled/invalidated route can lose its body or 500 → both suites now double-pass side-effect-free route warmups
+   667→- Verified live end-to-end: browser (agent-browser) — conflict banner renders, three-pane merge opens, "Keep disk version" click resolves through the real API, banner clears, body shows the disk version, status bar shows vault: synced; VLM screenshot review confirms layout integrity
+   668→- Result: npm run test → phase0 12/12 + phase1 13/13 PASS. tsc: no new errors (3 pre-existing in untouched files). eslint on all Phase 1 files: clean. Final vault state: 46 notes = 46 files = 46 mirrors, all synced, watcher on, 0 conflicts
+   669→
+   670→Stage Summary:
+   671→- Every note now exists as a real Obsidian-compatible .md file on disk (YAML frontmatter, wiki-links untouched) — edit externally in any editor and the change lands in the app automatically (500 ms debounce, revision snapshot + audit)
+   672→- Two-way sync with honest conflicts: simultaneous edits on both sides either auto-merge (disjoint hunks) or gate the editor with a 409 and an inline base/ours/theirs merge UI; resolution is audited and recoverable
+   673→- DB authoritative for existence; files authoritative for their bytes between syncs; deletes propagate both ways; moved files are followed
+   674→- Performance criterion met with 6.8x headroom (1,000 notes in 0.74 s; criterion 5 s); images extracted to content-addressed .attachments served through a validated route
+   675→- Bridge surface unchanged (23 methods, 27 apps untouched); VAULT_ENABLED=false rolls the whole phase back without touching the DB
+   676→
+   677→---
+   678→Task ID: 19 (Phase 2 — Grounded AI Over the Vault + v1.2 doc receipts)
+   679→Agent: Z.ai Code (main)
+   680→Task: Hybrid retrieval with citation-validated, refusal-capable grounded answers (blueprint v1.2 §9.4, fixes F3, F4): NoteVector sidecar, shell-hash-v1 embeddings, RRF fusion, /api/search v2 with degradation honesty, queryWiki grounding rewrite, suggested questions with content-hash cache, committed golden smoke set + verify suite; merge Phase 1+2 completion receipts into the v1.2 document of record
+   681→
+   682→Work Log:
+   683→
+   684→1. Schema (additive db push): NoteVector embedding sidecar (Table 10's Phase 2 row) — noteId unique, model tag, contentHash, dim, JSON vector; NO relation to Note (derived cache, deleted with the note, rebuildable from the DB at any time). DELETE /api/notes/[id] now evicts the sq:<noteId> suggested-questions Setting row + the NoteVector row.
+   685→
+   686→2. src/lib/embeddings.ts — shell-hash-v1 (the deterministic baseline behind the provider flag): 256 dims, L2-normalized, term frequency (sublinear + lead-150-char 1.5x boost) + character 4-grams at 0.35 weight, FNV-1a double-hash for bin+sign, pure JS, deterministic. getEmbeddingProvider() returns null when EMBEDDINGS_ENABLED=false (the "provider unavailable" contract) and carries an EMBEDDING_MODEL registry slot (shell-hash-v1 today; a neural provider drops in behind the same rows/calls). Unit probe: dim=256, L2=1.0000, deterministic, related 0.29-0.31 > unrelated 0.01-0.03.
+   687→
+   688→3. src/lib/retrieval.ts — the hybrid core:
+   689→   - resolveSearchMode: explicit request > Setting search.mode > env SEARCH_MODE > hybrid (the §9.14 rollback stack)
+   690→   - ensureEmbeddingsFresh: sweep + hash-compare + upsert NoteVector rows; contentHash (not updatedAt) is the recompute authority; in-process cache keyed by count+max-updatedAt signature with a 60s window, and — after the first verify run caught this — the SWEEP RUNS ON CACHE HITS TOO (a stray vector row could otherwise outlive its note across the window; a cheap noteId-only select + deleteMany)
+   691→   - searchNotes: keyword ranker (tokenized, light plural stem, title/lead boosts) + semantic ranker (hard cosine bar max(0.30, 0.65*topCos) — hashed-embedding low-end cosine is pure noise) + recency ranker (capped 15, weight 0.3), fused with RRF k=60; dynamic semantic weight (topCos >= 0.45 -> 1.0, >= 0.40 -> 0.8, else 0.6); inclusion gate keywordScore>0 OR cosine>=0.25; v2 envelope {mode, effectiveMode, degraded, provider, results, took}
+   692→   - retrieveEvidence: paragraph chunking (frontmatter stripped, FENCED CODE BLOCKS KEPT — a kanban note whose whole body is a code fence must stay citable), chunk scoring coverage*0.6 + span-cosine*0.3 + title-match*0.15, max 2 spans/note, refusal gate (coverage >= 0.30 OR cosine >= 0.32 OR strong direct keyword hit)
+   693→   - validateCitations: [n] markers validated against the retrieved evidence; fabricated/out-of-range markers stripped, survivors map to {noteId, noteTitle, span}
+   694→   - CALIBRATION against the live vault (scripts/calibrate-retrieval.mjs, now reading the committed golden set): the first cut LOST to keyword (hybrid MRR 0.800 vs 0.950 — weak-cosine notes polluted RRF and "note/about" acted as vault-generic vocabulary). Fixes, each measured: stopwords += about/note/notes, relative semantic bar, keyword weight 1.3, plural-stem matching, recency cap — final: both modes recall@3 10/10 at MRR 1.000, and hybrid strictly beats keyword ON THE ANSWERING PATH (what the citations consume): expected-note chunk score 6.95 vs 6.03 aggregate, better on 7/10, never worse, expected evidence always inside the top-K window. Honest caveat recorded in the doc receipt: shell-hash-v1 is lexical-ish by construction; the strict search-recall win is NOT demonstrable with hashed embeddings (the Table 12 risk) — the provider flag is the upgrade path.
+   695→
+   696→4. /api/search v2: ?q&mode=keyword|semantic|hybrid&limit&meta=1 — envelope always says which mode answered (degraded=true = provider gone, keyword-only answered, never silent). Consumers: SearchPanel (mode chips + effective-mode badge + degraded badge + hits/ms + per-result keyword/semantic signal dots), command palette (220ms debounce, server-ranked "Search results" group that bypasses client label filtering so semantic hits with non-matching titles survive, dedupe vs "Open note" commands, hybrid-search badge row), bridge searchNotes keeps the historical bare-array contract for apps (envelope.results).
+   697→
+   698→5. src/lib/wiki.ts grounding rewrite (F3, NotebookLM's contract): queryWiki now retrieves top-5 evidence spans, shows them as numbered UNTRUSTED data, requires [n] citations after claims, REFUSEs when evidence is insufficient, validates every marker (fabricated stripped), retries ONCE in strict-citation mode, and — an answer with zero surviving citations is a REFUSAL, never an uncited answer; LLM failure is also a refusal. Refusals carry the closest-evidence list. Every path audits wiki.query (never-throw; mode, refusal reason, citation noteIds, stripped markers, duration). generateSuggestedQuestions: ~500-token pass, JSON-array output, 4 questions.
+   699→
+   700→6. src/app/api/questions/route.ts: GET ?noteId[&force=1]; Setting row sq:<noteId> caches {contentHash, questions, generatedAt}; cached read = 15-16 ms; content change -> regenerate; audited.
+   701→
+   702→7. UI (§9.12 secondary surfaces): SuggestedQuestions component (strip in editor-pane under the tab header, collapsed by default; panel in the right sidebar with regenerate); chips set wikiPrefill + open the wiki modal. WikiModal now opens ON THE QUERY TAB when a prefill is pending (the browser check caught the original gap: modal defaulted to Ingest, QueryPanel never mounted, prefill sat unconsumed); QueryPanel consumes the prefill as initial state and auto-asks via mutation .then (no synchronous setState-in-effect); renders mode badge (grounded · hybrid / refused · reason), validated citations as clickable note+quote rows, collapsible evidence list, refusal card.
+   703→
+   704→8. scripts/golden-smoke-set.json — the committed gate: 10 questions with expected source note titles + honest answer keywords (titles are the stable identifiers; the 46-note vault was inspected to keep every expectation truthful), plus the unsupported revenue question for the refusal clause.
+   705→
+   706→9. scripts/verify-phase2.mjs — 15 committed checks; npm run test chains phase0 && phase1 && phase2 (40 checks). Debugging it forced out (all real, not inspection):
+   707→   - bun module resolution: probes writing to /tmp resolve @prisma/client against bun's global cache and crash — probes must live INSIDE the project tree (bunProbe now writes scripts/.verify-probe.tmp.mjs)
+   708→   - a lost DELETE (dev-server compile race, no audit event until the end-of-suite cleanup) made the 10b eviction check pass VACUOUSLY on the vector side (the note never got a vector row — no search ran while it was alive); fixed with putNote/deleteNote helpers that retry AND assert the 200, same as createNote
+   709→   - check 13's env probe was masked by the leftover search.mode Setting row from a previous run (Setting correctly outranks env — resolution is request > Setting > env > default); the suite now removes the row first and restores pristine state via direct DB
+   710→   - phase0's claimJob raced the dev server's 15s background worker: two concurrent claimers both passed the lease check (stale snapshot inside the $transaction), attempts double-incremented and a job dead-lettered at attempts=4 with maxAttempts=3 — fixed with an ATOMIC guarded claim (updateMany re-checks the claimable predicate at write time, count===0 = lost race). This is a real exactly-once fix for the Phase 0 queue under concurrency, found by the full-chain run
+   711→   - all three suites' api() now retry once on network failure or 500 (every call is read-only or idempotent) — the same documented compile race that phase1's warmups only partially absorb, and which my mid-session edits kept re-triggering
+   712→
+   713→10. Result: npm run test -> phase0 12/12 + phase1 13/13 + phase2 15/15 = 40/40 PASS (final certification run at the exact final state). tsc: no new errors (2 pre-existing in untouched files: title-bar, ai.ts). eslint: all Phase 2 core files clean (wiki-modal's prefill/auto-ask restructured to satisfy react-hooks/set-state-in-effect and the hoisting rule); 5 remaining errors in editor-pane/command-palette/app-pane are pre-existing Task-16/Phase-1 react-compiler debt (verified via git stash — the stashed originals lint-fail identically).
+   714→
+   715→11. Browser verification (agent-browser, DOM-asserted): suggested-questions strip renders REAL generated questions for the active note (Memory-Tier3: "What are the three memory tiers?" etc.); chip -> wiki modal opens on Query tab, prefilled, auto-asked -> grounded answer with "grounded · hybrid" badge, inline [1] citation, two validated citation rows with span quotes, "Retrieved evidence (5 spans)" toggle; unsupported question -> "refused" badge + evidence card; search panel: keyword/semantic/hybrid chips, "14 hits · 97 ms", correct top result, signal dots; command palette: "hybrid search" badge, "8 hits · 88 ms", Search results group with Memory-Tier3 first.
+   716→
+   717→12. Legacy v1.2 document merging (the to-do item): merged the completion receipts into the canonical blueprint — Document History intro now records Phases 0-2 landed (40 committed checks, December 17, 2026); §9.3 acceptance carries the Phase 1 receipt (13 checks; 1,000-note reconcile 0.74-0.96 s, 5.2-6.8x headroom); §9.4 acceptance carries the Phase 2 receipt (15 checks; the hybrid-vs-keyword measurements on the answering path; the hashed-embedding caveat with EMBEDDING_MODEL as the upgrade path). Regenerated via scripts/v12_doc (main.js -> soffice render -> pdftotext -> patch_toc_pages 51/51 cached -> patch_footers ROMAN/arabic -> final PDF, 33 pages); pdftotext confirms both receipts in the text layer; VLM review of the cover + the receipt page: no overflow, headers/footers/page numbers intact, professionally typeset.
+   718→
+   719→Stage Summary:
+   720→- F4 closed: search is no longer a fixed-substring full-table scan — tokenized keyword + provider-flagged embeddings (shell-hash-v1, 256d hashed vectors) + recency fused with RRF, behind /api/search v2 with mode selection, SEARCH_MODE rollback and honest degradation badges everywhere
+   721→- F3 closed: queryWiki answers only from numbered untrusted evidence, every [n] citation is validated against the retrieved span, fabricated markers are stripped, uncitable answers become refusals with the closest evidence list, and every query path is audited
+   722→- The committed golden smoke set (scripts/golden-smoke-set.json) + 15-check verify suite gate the phase; the full chain is 40/40 green
+   723→- Suggested questions: content-hash cached (15-16 ms reads), regenerated only on real content change, surfaced as chips in the editor strip + right sidebar, one click from a grounded answer
+   724→- Cross-phase hardening that the full-chain run forced out: atomic job claims (exactly-once under concurrent workers), sweep-on-cache-hit for the vector sidecar, retrying API helpers in all three suites
+   725→- The v1.2 document of record now carries all three phase receipts; Phase 3 (Capture + Memory Engine, fixes F5) is unblocked with its dependency (the Phase 0 queue) proven under live concurrency
+   726→
