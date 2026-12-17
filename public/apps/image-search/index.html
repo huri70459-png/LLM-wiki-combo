@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Image Search</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#56b6c2,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 16px; max-width: 900px; margin: 0 auto; width: 100%; }
+  .search-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .search-row input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px 12px; border-radius: 4px; font-size: 14px; outline: none; }
+  .search-row input:focus { border-color: #56b6c2; }
+  .search-row select { background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 12px; outline: none; }
+  .btn { background: #56b6c2; color: #0d0d0d; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6fc7d3; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .note-pick { display: flex; gap: 8px; margin-bottom: 12px; font-size: 11px; color: #8e8e8e; align-items: center; }
+  .note-pick select { background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 5px 8px; border-radius: 4px; font-size: 12px; outline: none; max-width: 240px; }
+  .note-pick button { background: #2a2a2a; color: #dcddde; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+  .note-pick button:hover { background: #3a3a3a; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .card { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; cursor: pointer; transition: border 0.15s, transform 0.15s; }
+  .card:hover { border-color: #56b6c2; transform: translateY(-2px); }
+  .card img { width: 100%; height: 140px; object-fit: cover; background: #0d0d0d; }
+  .card .meta { padding: 8px 10px; font-size: 10px; }
+  .card .cap { color: #dcddde; line-height: 1.4; max-height: 50px; overflow: hidden; }
+  .card .src { color: #6a6a6a; margin-top: 4px; display: flex; justify-content: space-between; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #56b6c2; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .loading { text-align: center; padding: 40px; color: #8e8e8e; }
+  .empty { text-align: center; color: #4a4a4a; padding: 40px; font-style: italic; font-size: 12px; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; place-items: center; z-index: 50; }
+  .modal-bg.show { display: grid; }
+  .modal { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 16px; max-width: 600px; width: 90%; }
+  .modal img { width: 100%; border-radius: 6px; margin-bottom: 10px; }
+  .modal .cap { font-size: 12px; color: #dcddde; line-height: 1.5; margin-bottom: 10px; }
+  .modal .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .modal .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .modal .btn.sec:hover { background: #3a3a3a; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🔎</div>
+    <div>
+      <h1>Image Search</h1>
+      <div class="sub">Find real web images for your notes — OSS-hosted, embeddable, captioned</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="note-pick">
+      <span>attach to:</span>
+      <select id="noteSel"><option value="">— new note —</option></select>
+      <button onclick="loadNotes()">refresh</button>
+    </div>
+    <div class="search-row">
+      <input id="query" placeholder="Search for images… e.g. 'purple crystal abstract'" value="purple crystal abstract" onkeydown="if(event.key==='Enter')doSearch()" />
+      <select id="count"><option value="6">6</option><option value="9">9</option><option value="12">12</option></select>
+      <button class="btn" id="searchBtn" onclick="doSearch()">Search</button>
+    </div>
+    <div id="results"><div class="empty">Type a query and hit Search.</div></div>
+  </div>
+
+  <div class="modal-bg" id="modal" onclick="closeModal(event)">
+    <div class="modal" onclick="event.stopPropagation()">
+      <img id="m-img" />
+      <div class="cap" id="m-cap"></div>
+      <div class="actions">
+        <button class="btn sec" onclick="copyUrl()">Copy URL</button>
+        <button class="btn sec" onclick="downloadImg()">Download</button>
+        <button class="btn" onclick="insertInNote()">Insert in note</button>
+        <button class="btn sec" onclick="openOriginal()">Open original ↗</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let current = null // selected result
+  let noteList = []
+
+  async function loadNotes() {
+    try {
+      noteList = await ObsidianShell.listNotes()
+      const sel = $('noteSel')
+      sel.innerHTML = '<option value="">— new note —</option>'
+      noteList.forEach(n => { const o = document.createElement('option'); o.value = n.id; o.textContent = n.title; sel.appendChild(o) })
+    } catch (e) {}
+  }
+
+  async function doSearch() {
+    const q = $('query').value.trim()
+    if (!q) return
+    const btn = $('searchBtn'); btn.disabled = true
+    $('results').innerHTML = '<div class="loading"><span class="spin"></span> searching the web for images…</div>'
+    try {
+      const res = await ObsidianShell.searchImages(q, parseInt($('count').value))
+      const results = res.results || []
+      if (!results.length) { $('results').innerHTML = '<div class="empty">No images found. Try a different query.</div>'; return }
+      $('results').innerHTML = '<div class="grid">' + results.map((r, i) => `
+        <div class="card" onclick="openModal(${i})">
+          <img src="${r.original_url}" loading="lazy" onerror="this.style.opacity=0.2" />
+          <div class="meta"><div class="cap">${esc(r.caption || '')}</div><div class="src"><span>${esc(r.source || '')}</span><span>${r.original_width || ''}</span></div></div>
+        </div>`).join('') + '</div>'
+      window._results = results
+    } catch (e) { $('results').innerHTML = '<div class="empty">error: ' + e.message + '</div>' }
+    btn.disabled = false
+  }
+
+  function openModal(i) {
+    current = window._results[i]
+    $('m-img').src = current.original_url
+    $('m-cap').textContent = current.caption || ''
+    $('modal').classList.add('show')
+  }
+  function closeModal(e) { if (e.target === $('modal') || !e) $('modal').classList.remove('show') }
+
+  function copyUrl() { navigator.clipboard.writeText(current.original_url); toast('URL copied ✓') }
+  function downloadImg() { const a = document.createElement('a'); a.href = current.original_url; a.download = 'image-' + Date.now() + '.jpg'; a.target = '_blank'; a.click() }
+  function openOriginal() { window.open(current.original_url, '_blank') }
+
+  async function insertInNote() {
+    if (!current) return
+    const noteId = $('noteSel').value
+    const md = `![${esc(current.caption || 'image').slice(0,40)}](${current.original_url})\n\n*${esc(current.caption || '')}*\n`
+    if (!noteId) {
+      const title = prompt('Create a new note. Title?', 'Image: ' + (current.caption || 'search result').slice(0, 40))
+      if (!title) return
+      try {
+        const c = await ObsidianShell.createNote(title)
+        await ObsidianShell.saveNote(c.id, `# ${title}\n\n${md}\n_Image found via the Image Search app._\n`)
+        await ObsidianShell.openNote(title)
+        toast('note created + opened ✓')
+      } catch (e) { toast('error: ' + e.message) }
+      return
+    }
+    try {
+      const note = await ObsidianShell.getNote(noteId)
+      await ObsidianShell.saveNote(noteId, (note.content || '') + '\n\n' + md)
+      await ObsidianShell.openNote(note.title)
+      toast('inserted into ' + note.title + ' ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1800) }
+
+  loadNotes()
+</script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vault Analytics</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; }
+  .stat .n { font-size: 26px; font-weight: 700; color: #a78bfa; }
+  .stat .l { font-size: 11px; color: #8e8e8e; text-transform: uppercase; margin-top: 4px; letter-spacing: 0.5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .card { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; }
+  .card h2 { font-size: 11px; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 8px; }
+  .bar { flex: 1; background: linear-gradient(to top, #7c3aed, #a78bfa); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; cursor: pointer; transition: opacity 0.1s; }
+  .bar:hover { opacity: 0.7; }
+  .bar:hover::after { content: attr(data-label); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: #0d0d0d; color: #dcddde; padding: 3px 7px; border-radius: 3px; font-size: 10px; white-space: nowrap; margin-bottom: 4px; }
+  .axis { display: flex; gap: 4px; margin-top: 4px; font-size: 9px; color: #6a6a6a; }
+  .axis span { flex: 1; text-align: center; }
+  .tagcloud { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+  .tag { color: #e5c07b; cursor: pointer; transition: color 0.1s; }
+  .tag:hover { color: #f5d68a; text-decoration: underline; }
+  .folders { display: flex; flex-direction: column; gap: 6px; }
+  .frow { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .frow .name { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frow .bar-bg { flex: 1; height: 18px; background: #0d0d0d; border-radius: 3px; overflow: hidden; }
+  .frow .bar-fg { height: 100%; background: linear-gradient(to right, #7c3aed, #a78bfa); }
+  .frow .cnt { width: 28px; text-align: right; color: #8e8e8e; }
+  .empty { color: #4a4a4a; font-style: italic; font-size: 11px; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📈</div>
+    <div>
+      <h1>Vault Analytics</h1>
+      <div class="sub">Notes over time · tag cloud · folder breakdown</div>
+    </div>
+    <div class="conn wait" id="conn">loading…</div>
+  </header>
+
+  <div class="body">
+    <div class="stats">
+      <div class="stat"><div class="n" id="s-notes">–</div><div class="l">Notes</div></div>
+      <div class="stat"><div class="n" id="s-words">–</div><div class="l">Total words</div></div>
+      <div class="stat"><div class="n" id="s-tags">–</div><div class="l">Unique tags</div></div>
+      <div class="stat"><div class="n" id="s-avg">–</div><div class="l">Avg words/note</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>Notes created over time</h2>
+        <div id="chart" class="chart"><div class="empty"><span class="spin"></span> loading…</div></div>
+        <div class="axis" id="axis"></div>
+      </div>
+      <div class="card">
+        <h2>Top folders by note count</h2>
+        <div class="folders" id="folders"><div class="empty"><span class="spin"></span></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tag cloud <span style="font-weight:400;color:#6a6a6a;text-transform:none;font-size:10px">(click a tag to search)</span></h2>
+      <div class="tagcloud" id="tags"><div class="empty"><span class="spin"></span></div></div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      // fetch full content in batches of 8
+      const full = []
+      for (let i = 0; i < notes.length; i += 8) {
+        const batch = notes.slice(i, i + 8)
+        const got = await Promise.all(batch.map(n => ObsidianShell.getNote(n.id).catch(() => null)))
+        got.forEach(n => { if (n) full.push(n) })
+      }
+
+      // stats
+      let totalWords = 0
+      const tagFreq = {}
+      const folderCount = {}
+      const monthBuckets = {} // "YYYY-MM" -> count
+
+      full.forEach(n => {
+        const body = n.body || n.content || ''
+        const words = body.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_~`>\-\[\]]/g, ' ').trim().split(/\s+/).filter(Boolean)
+        totalWords += words.length
+        // tags
+        const re = /(^|\s)#([a-zA-Z][\w/-]*)/g
+        let m
+        while ((m = re.exec(body)) !== null) tagFreq['#' + m[2]] = (tagFreq['#' + m[2]] || 0) + 1
+        // folder
+        const fid = n.folderId || 'root'
+        folderCount[fid] = (folderCount[fid] || 0) + 1
+        // month bucket from createdAt
+        const d = n.createdAt ? new Date(n.createdAt) : new Date(n.updatedAt)
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`
+        monthBuckets[key] = (monthBuckets[key] || 0) + 1
+      })
+
+      $('s-notes').textContent = full.length
+      $('s-words').textContent = totalWords.toLocaleString()
+      $('s-tags').textContent = Object.keys(tagFreq).length
+      $('s-avg').textContent = full.length ? Math.round(totalWords / full.length) : 0
+      $('conn').className = 'conn ok'; $('conn').textContent = 'ready'
+
+      // chart: last 8 months
+      const months = Object.keys(monthBuckets).sort()
+      const recent = months.slice(-8)
+      const maxCount = Math.max(1, ...recent.map(m => monthBuckets[m]))
+      $('chart').innerHTML = recent.map(m => {
+        const h = Math.max(2, (monthBuckets[m] / maxCount) * 110)
+        const label = `${m}: ${monthBuckets[m]} note${monthBuckets[m]!==1?'s':''}`
+        return `<div class="bar" data-label="${label}" style="height:${h}px"></div>`
+      }).join('')
+      $('axis').innerHTML = recent.map(m => `<span>${m.slice(5)}</span>`).join('')
+
+      // folders
+      const folderNames = {}
+      full.forEach(n => { const fid = n.folderId || 'root'; if (!folderNames[fid]) folderNames[fid] = fid === 'root' ? '(root)' : fid })
+      const sortedFolders = Object.entries(folderCount).sort((a,b) => b[1] - a[1]).slice(0, 6)
+      const maxF = Math.max(1, ...sortedFolders.map(f => f[1]))
+      $('folders').innerHTML = sortedFolders.length ? sortedFolders.map(([fid, cnt]) => {
+        const name = folderNames[fid] || fid
+        return `<div class="frow"><span class="name">${name.slice(0,16)}</span><div class="bar-bg"><div class="bar-fg" style="width:${(cnt/maxF)*100}%"></div></div><span class="cnt">${cnt}</span></div>`
+      }).join('') : '<div class="empty">no folders</div>'
+
+      // tag cloud (sized by frequency)
+      const sortedTags = Object.entries(tagFreq).sort((a,b) => b[1] - a[1]).slice(0, 40)
+      const maxT = Math.max(1, ...sortedTags.map(t => t[1]))
+      $('tags').innerHTML = sortedTags.length ? sortedTags.map(([tag, cnt]) => {
+        const size = 11 + (cnt / maxT) * 12 // 11-23px
+        return `<span class="tag" style="font-size:${size}px" onclick="searchTag('${tag.replace(/'/g,"\\'")}')">${tag} <span style="font-size:9px;color:#6a6a6a">${cnt}</span></span>`
+      }).join('') : '<div class="empty">no tags found — add #tags to your notes</div>'
+
+    } catch (e) {
+      $('conn').className = 'conn wait'; $('conn').textContent = 'error: ' + e.message
+    }
+  }
+
+  async function searchTag(tag) {
+    try { await ObsidianShell.searchNotes(tag.replace('#','')) } catch (e) {}
+  }
+
+  init()
+</script>
+</body>
+</html>

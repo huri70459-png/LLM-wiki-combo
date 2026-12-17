@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Daily Notes Calendar</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .nav { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .btn { background: #2a2a2a; color: #dcddde; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #3a3a3a; }
+  .btn.primary { background: #7c3aed; color: white; }
+  .btn.primary:hover { background: #6d28d9; }
+  .month-label { font-size: 14px; font-weight: 600; min-width: 140px; text-align: center; }
+  .cal { flex: 1; padding: 16px; overflow: auto; }
+  .weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 6px; }
+  .wd { text-align: center; font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; padding: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .day { aspect-ratio: 1; background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 6px; padding: 8px; cursor: pointer; position: relative; transition: border 0.1s; display: flex; flex-direction: column; }
+  .day:hover { border-color: #7c3aed; }
+  .day.empty { background: transparent; border: 1px dashed #1a1a1a; cursor: default; }
+  .day.today { border-color: #7c3aed; background: rgba(124,58,237,0.08); }
+  .day.has-note { background: rgba(76,175,80,0.08); border-color: #2d4a2f; }
+  .day.has-note:hover { border-color: #4caf50; }
+  .day .n { font-size: 13px; font-weight: 600; }
+  .day .n.muted { color: #4a4a4a; }
+  .day .dot { width: 6px; height: 6px; border-radius: 50%; background: #4caf50; margin-top: auto; align-self: flex-start; }
+  .day .cnt { font-size: 9px; color: #4caf50; margin-top: 2px; }
+  .stats { display: flex; gap: 16px; padding: 8px 16px; background: #181818; border-top: 1px solid #2a2a2a; font-size: 11px; color: #8e8e8e; }
+  .stats b { color: #dcddde; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📅</div>
+    <div>
+      <h1>Daily Notes</h1>
+      <div class="sub">Click any day to open its daily note (auto-creates if missing)</div>
+    </div>
+    <div class="nav">
+      <button class="btn" onclick="prev()">‹</button>
+      <span class="month-label" id="label"></span>
+      <button class="btn" onclick="next()">›</button>
+      <button class="btn primary" onclick="goToday()">Today</button>
+      <div class="conn wait" id="conn">…</div>
+    </div>
+  </header>
+
+  <div class="cal">
+    <div class="weekdays">
+      <div class="wd">Sun</div><div class="wd">Mon</div><div class="wd">Tue</div><div class="wd">Wed</div><div class="wd">Thu</div><div class="wd">Fri</div><div class="wd">Sat</div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="stats">
+    <span>This month: <b id="m-count">0</b> notes</span>
+    <span>Total vault: <b id="t-count">0</b> notes</span>
+    <span style="margin-left:auto">Days with notes are <span style="color:#4caf50">green</span> · today is <span style="color:#7c3aed">purple</span></span>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let view = new Date(); view.setDate(1)
+  let noteDates = new Set() // set of "YYYY-MM-DD" that have notes
+  let totalCount = 0
+
+  function fmt(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
+
+  async function load() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      totalCount = notes.length
+      $('t-count').textContent = totalCount
+      // match titles that look like YYYY-MM-DD
+      noteDates = new Set(notes.map(n => n.title).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)))
+      $('conn').className = 'conn ok'; $('conn').textContent = totalCount + ' notes'
+      render()
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error' }
+  }
+
+  function render() {
+    const y = view.getFullYear(), m = view.getMonth()
+    $('label').textContent = view.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    const first = new Date(y, m, 1)
+    const startDay = first.getDay() // 0=Sun
+    const daysInMonth = new Date(y, m+1, 0).getDate()
+    const today = fmt(new Date())
+    let monthCount = 0
+    const cells = []
+    // leading blanks
+    for (let i = 0; i < startDay; i++) cells.push('<div class="day empty"></div>')
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = new Date(y, m, d)
+      const key = fmt(date)
+      const has = noteDates.has(key)
+      if (has) monthCount++
+      const classes = ['day']
+      if (has) classes.push('has-note')
+      if (key === today) classes.push('today')
+      cells.push(`<div class="${classes.join(' ')}" onclick="openDay('${key}')">
+        <div class="n">${d}</div>
+        ${has ? '<div class="dot"></div>' : ''}
+      </div>`)
+    }
+    $('grid').innerHTML = cells.join('')
+    $('m-count').textContent = monthCount
+  }
+
+  async function openDay(key) {
+    try { await ObsidianShell.openNote(key) } catch (e) { /* creates if missing */ }
+  }
+  function prev() { view.setMonth(view.getMonth() - 1); render() }
+  function next() { view.setMonth(view.getMonth() + 1); render() }
+  function goToday() { view = new Date(); view.setDate(1); render() }
+
+  load()
+</script>
+</body>
+</html>

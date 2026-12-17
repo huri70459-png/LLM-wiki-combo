@@ -1,0 +1,56 @@
+{
+  "comment": "Phase 2 golden smoke set (blueprint v1.2 §9.4). Ten predefined questions with expected source notes and answer keywords, committed as the gate for Phase 2 acceptance: answers must come only from the retrieved notes with valid citations, hybrid must not regress against keyword-only (and must beat it on evidence quality), and an unsupported question must refuse with the closest evidence list. expectedTitles are the stable identifiers of the seeded vault; expectedAnswerContains lists honest keywords — at least one must appear in a non-refused answer (case-insensitive).",
+  "questions": [
+    {
+      "q": "How do I create a new note?",
+      "expectedTitles": ["Create your first note"],
+      "expectedAnswerContains": ["ctrl", "palette", "button"]
+    },
+    {
+      "q": "Which formatting strikes through text using double tildes?",
+      "expectedTitles": ["Strikethrough"],
+      "expectedAnswerContains": ["~~", "tilde", "strikethrough"]
+    },
+    {
+      "q": "What is the LLM Wiki and who proposed it?",
+      "expectedTitles": ["LLM-Wiki"],
+      "expectedAnswerContains": ["karpathy", "wiki"]
+    },
+    {
+      "q": "How does the Memory Tier 3 system organize knowledge?",
+      "expectedTitles": ["Memory-Tier3"],
+      "expectedAnswerContains": ["tier", "memory"]
+    },
+    {
+      "q": "What is a callout and how do I write one?",
+      "expectedTitles": ["Callout"],
+      "expectedAnswerContains": ["callout", "[!"]
+    },
+    {
+      "q": "How do I link two notes together?",
+      "expectedTitles": ["Link notes"],
+      "expectedAnswerContains": ["[[", "link"]
+    },
+    {
+      "q": "What are the steps to create a vault?",
+      "expectedTitles": ["Create a vault"],
+      "expectedAnswerContains": ["vault", "folder"]
+    },
+    {
+      "q": "What is the Kanban Board note about?",
+      "expectedTitles": ["Kanban Board"],
+      "expectedAnswerContains": ["kanban", "column", "todo"]
+    },
+    {
+      "q": "How does delegation and orchestration route work in an omnibrain?",
+      "expectedTitles": ["Delegation-Orchestration", "OMNI-BRAIN-Apex"],
+      "expectedAnswerContains": ["router", "agent", "orchestr"]
+    },
+    {
+      "q": "How do footnotes work in a note?",
+      "expectedTitles": ["Footnote"],
+      "expectedAnswerContains": ["footnote", "[^"]
+    }
+  ],
+  "refusalQuestion": "What was the company's quarterly revenue growth in fiscal year 2024?"
+}

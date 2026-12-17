@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Graph Explorer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #131313; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .nav { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .btn { background: #2a2a2a; color: #dcddde; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+  .btn:hover { background: #3a3a3a; }
+  .wrap { flex: 1; position: relative; background: radial-gradient(circle at 50% 50%, #1a1a1a, #0d0d0d); overflow: hidden; }
+  svg { width: 100%; height: 100%; cursor: grab; }
+  svg.dragging { cursor: grabbing; }
+  .sidebar { position: absolute; right: 12px; top: 12px; background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 12px; width: 200px; font-size: 11px; }
+  .sidebar h3 { font-size: 10px; text-transform: uppercase; color: #a78bfa; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .sidebar .stat { display: flex; justify-content: space-between; padding: 2px 0; color: #8e8e8e; }
+  .sidebar .stat b { color: #dcddde; }
+  .sidebar .sel { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2a2a2a; }
+  .sidebar .sel .t { color: #8ab4f8; font-weight: 600; word-break: break-word; }
+  .sidebar .sel .d { color: #6a6a6a; font-size: 10px; margin-top: 2px; }
+  .sidebar .open { margin-top: 6px; background: #7c3aed; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; width: 100%; }
+  .sidebar .open:hover { background: #6d28d9; }
+  .sidebar label { display: block; font-size: 10px; color: #6a6a6a; margin: 6px 0 2px; }
+  .sidebar input[type=range] { width: 100%; accent-color: #7c3aed; }
+  .legend { position: absolute; left: 12px; bottom: 12px; background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; padding: 8px 12px; font-size: 10px; color: #8e8e8e; }
+  .legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; color: #6a6a6a; font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🕸️</div>
+    <div>
+      <h1>Graph Explorer</h1>
+      <div class="sub">Force-directed vault graph · click a node to open it · drag to rearrange · scroll to zoom</div>
+    </div>
+    <div class="nav">
+      <button class="btn" onclick="reheat()">↻ Re-heat</button>
+      <div class="conn wait" id="conn">loading…</div>
+    </div>
+  </header>
+
+  <div class="wrap" id="wrap">
+    <div class="loading" id="loading"><span class="spin"></span> building graph…</div>
+    <svg id="svg"></svg>
+    <div class="sidebar">
+      <h3>Graph</h3>
+      <div class="stat"><span>Nodes</span><b id="s-nodes">0</b></div>
+      <div class="stat"><span>Edges</span><b id="s-edges">0</b></div>
+      <div class="stat"><span>Max degree</span><b id="s-max">0</b></div>
+      <label>Repel <span id="v-repel" style="float:right">8</span></label>
+      <input type="range" id="repel" min="2" max="20" value="8" />
+      <label>Link distance <span id="v-link" style="float:right">90</span></label>
+      <input type="range" id="link" min="40" max="200" value="90" />
+      <div class="sel" id="sel" style="display:none">
+        <div style="font-size:10px;color:#6a6a6a;text-transform:uppercase;margin-bottom:4px">Selected</div>
+        <div class="t" id="sel-t"></div>
+        <div class="d" id="sel-d"></div>
+        <button class="open" onclick="openSelected()">Open in shell →</button>
+      </div>
+    </div>
+    <div class="legend">
+      <span class="dot" style="background:#7c3aed"></span> hub (high degree)
+      &nbsp; <span class="dot" style="background:#6a6a8e"></span> regular
+      &nbsp; <span class="dot" style="background:#a78bfa"></span> selected
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  const svg = $('svg')
+  let nodes = [], edges = [], nodeMap = new Map()
+  let maxDeg = 1
+  let selected = null
+  let drag = null
+  let transform = { x: 0, y: 0, scale: 1 }
+  let W = 800, H = 600
+  let repel = 8, linkDist = 90
+  let raf = null, frame = 0
+
+  function resize() { const r = $('wrap').getBoundingClientRect(); W = r.width; H = r.height; svg.setAttribute('viewBox', `0 0 ${W} ${H}`) }
+  window.addEventListener('resize', resize); resize()
+
+  async function init() {
+    try {
+      const g = await ObsidianShell.getGraph()
+      nodes = (g.nodes || []).map((n, i) => {
+        const angle = (i / Math.max(1, g.nodes.length)) * Math.PI * 2
+        const r = 120 + Math.random() * 60
+        return { id: n.id, title: n.title, degree: n.degree || 1, x: W/2 + Math.cos(angle)*r, y: H/2 + Math.sin(angle)*r, vx: 0, vy: 0 }
+      })
+      nodeMap = new Map(nodes.map(n => [n.id, n]))
+      edges = (g.edges || []).filter(e => nodeMap.has(e.source) && nodeMap.has(e.target))
+      maxDeg = Math.max(1, ...nodes.map(n => n.degree))
+      $('s-nodes').textContent = nodes.length
+      $('s-edges').textContent = edges.length
+      $('s-max').textContent = maxDeg
+      $('loading').style.display = 'none'
+      $('conn').className = 'conn ok'; $('conn').textContent = `${nodes.length} nodes`
+      startSim()
+    } catch (e) { $('loading').textContent = 'error: ' + e.message; $('conn').textContent = 'error' }
+  }
+
+  function startSim() {
+    if (raf) cancelAnimationFrame(raf)
+    frame = 0
+    const tick = () => {
+      frame++
+      // repulsion
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i+1; j < nodes.length; j++) {
+          const a = nodes[i], b = nodes[j]
+          let dx = b.x - a.x, dy = b.y - a.y
+          let d2 = dx*dx + dy*dy; if (d2 < 1) d2 = 1
+          const d = Math.sqrt(d2)
+          const f = (repel * 40) / d2
+          const fx = (dx/d)*f, fy = (dy/d)*f
+          a.vx -= fx; a.vy -= fy; b.vx += fx; b.vy += fy
+        }
+      }
+      // spring
+      for (const e of edges) {
+        const a = nodeMap.get(e.source), b = nodeMap.get(e.target)
+        const dx = b.x - a.x, dy = b.y - a.y
+        const d = Math.sqrt(dx*dx + dy*dy) || 1
+        const f = (d - linkDist) * 0.03
+        const fx = (dx/d)*f, fy = (dy/d)*f
+        a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy
+      }
+      // center + integrate
+      for (const n of nodes) {
+        n.vx += (W/2 - n.x) * 0.02; n.vy += (H/2 - n.y) * 0.02
+        n.vx *= 0.82; n.vy *= 0.82
+        n.x += n.vx; n.y += n.vy
+        const m = 40
+        if (n.x < m) n.x = m; if (n.x > W-m) n.x = W-m
+        if (n.y < m) n.y = m; if (n.y > H-m) n.y = H-m
+      }
+      render()
+      if (frame < 500) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+  }
+
+  function render() {
+    let html = `<g transform="translate(${transform.x},${transform.y}) scale(${transform.scale})">`
+    // edges
+    for (const e of edges) {
+      const a = nodeMap.get(e.source), b = nodeMap.get(e.target)
+      const hl = selected && (selected === e.source || selected === e.target)
+      html += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${hl ? '#a78bfa' : '#333'}" stroke-width="${hl ? 1.5 : 0.8}" opacity="${hl ? 0.9 : 0.4}" />`
+    }
+    // nodes
+    for (const n of nodes) {
+      const r = 4 + (n.degree / maxDeg) * 8
+      const isSel = selected === n.id
+      const color = isSel ? '#a78bfa' : (n.degree > maxDeg * 0.5 ? '#7c3aed' : '#6a6a8e')
+      html += `<g data-id="${n.id}" class="node">
+        <circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${color}" stroke="#0d0d0d" stroke-width="1.5" style="cursor:pointer" />
+        ${isSel || n.degree > maxDeg * 0.4 ? `<text x="${n.x}" y="${n.y - r - 5}" text-anchor="middle" fill="#dcddde" font-size="10" pointer-events="none">${n.title.slice(0,20)}</text>` : ''}
+      </g>`
+    }
+    html += '</g>'
+    svg.innerHTML = html
+    // attach handlers
+    svg.querySelectorAll('.node').forEach(g => {
+      const id = g.getAttribute('data-id')
+      g.addEventListener('mousedown', e => { e.stopPropagation(); const n = nodeMap.get(id); drag = { node: n, ox: e.clientX, oy: e.clientY, nx: n.x, ny: n.y }; svg.classList.add('dragging') })
+      g.addEventListener('click', e => { e.stopPropagation(); selectNode(id) })
+    })
+  }
+
+  function selectNode(id) {
+    selected = id
+    const n = nodeMap.get(id)
+    $('sel').style.display = 'block'
+    $('sel-t').textContent = n.title
+    $('sel-d').textContent = `${n.degree} connection${n.degree !== 1 ? 's' : ''}`
+    render()
+  }
+  function openSelected() { if (selected) ObsidianShell.openNote(nodeMap.get(selected).title) }
+
+  // pan + zoom
+  svg.addEventListener('mousedown', e => { if (e.target.tagName === 'svg' || e.target.tagName === 'line') { drag = { pan: true, ox: e.clientX, oy: e.clientY, tx: transform.x, ty: transform.y }; svg.classList.add('dragging') } })
+  window.addEventListener('mousemove', e => {
+    if (!drag) return
+    if (drag.node) { drag.node.x = drag.nx + (e.clientX - drag.ox) / transform.scale; drag.node.y = drag.ny + (e.clientY - drag.oy) / transform.scale; drag.node.vx = 0; drag.node.vy = 0; if (frame >= 500) startSim(); render() }
+    else if (drag.pan) { transform.x = drag.tx + (e.clientX - drag.ox); transform.y = drag.ty + (e.clientY - drag.oy); render() }
+  })
+  window.addEventListener('mouseup', () => { drag = null; svg.classList.remove('dragging') })
+  svg.addEventListener('wheel', e => { e.preventDefault(); const s = transform.scale * (e.deltaY < 0 ? 1.12 : 0.89); transform.scale = Math.max(0.3, Math.min(3, s)); render() })
+
+  $('repel').addEventListener('input', e => { repel = +e.target.value; $('v-repel').textContent = repel; startSim() })
+  $('link').addEventListener('input', e => { linkDist = +e.target.value; $('v-link').textContent = linkDist; startSim() })
+
+  function reheat() { startSim() }
+
+  init()
+</script>
+</body>
+</html>

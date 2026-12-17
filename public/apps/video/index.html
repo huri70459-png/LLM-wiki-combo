@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Video Understanding</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#56b6c2); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 760px; margin: 0 auto; width: 100%; }
+  .panel { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+  .panel h2 { font-size: 11px; color: #7c3aed; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
+  label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; display: block; margin-bottom: 4px; }
+  input, textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px 10px; border-radius: 4px; font-size: 13px; outline: none; font-family: inherit; }
+  input:focus, textarea:focus { border-color: #7c3aed; }
+  textarea { min-height: 60px; resize: vertical; line-height: 1.5; }
+  .row { margin-bottom: 12px; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .preset { padding: 4px 10px; background: #0d0d0d; border: 1px solid #2a2a2a; border-radius: 4px; font-size: 11px; cursor: pointer; color: #8e8e8e; }
+  .preset:hover { border-color: #7c3aed; color: #dcddde; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 9px 22px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .result { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin-top: 14px; }
+  .result h3 { font-size: 11px; color: #56b6c2; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .result textarea { min-height: 180px; }
+  .result .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .result input { margin-bottom: 8px; }
+  .status { font-size: 11px; color: #8e8e8e; margin-top: 8px; }
+  .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .generating { text-align: center; padding: 30px; color: #8e8e8e; }
+  .generating .bar { width: 240px; height: 4px; background: #2a2a2a; border-radius: 2px; margin: 12px auto 0; overflow: hidden; }
+  .generating .bar-fg { height: 100%; background: linear-gradient(to right, #7c3aed, #56b6c2); animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .note { font-size: 11px; color: #6a6a6a; margin-top: 10px; line-height: 1.5; padding: 8px; background: #0d0d0d; border-radius: 4px; border-left: 3px solid #e5c07b; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🎬</div>
+    <div>
+      <h1>Video Understanding</h1>
+      <div class="sub">AI analysis of any video URL — describe, summarise, extract, answer questions</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="panel">
+      <h2>1. Video URL</h2>
+      <div class="row">
+        <label>Public video URL (mp4, mov, avi, webm…)</label>
+        <input id="url" placeholder="https://example.com/video.mp4" value="https://example.com/sample-video.mp4" />
+      </div>
+      <div class="note">⚠️ The video must be at a publicly accessible URL — the AI model fetches it. Local file uploads aren't supported by the vision API.</div>
+    </div>
+
+    <div class="panel">
+      <h2>2. What do you want to know?</h2>
+      <div class="row">
+        <label>Prompt</label>
+        <textarea id="prompt">Analyze this video and describe the main events, actions, and key moments in chronological order.</textarea>
+      </div>
+      <div class="presets">
+        <div class="preset" onclick="setPrompt('Summarize this video in 3 sentences.')">Summarise in 3 sentences</div>
+        <div class="preset" onclick="setPrompt('List all the people visible in this video and what they are doing.')">List people & actions</div>
+        <div class="preset" onclick="setPrompt('Extract any spoken text or on-screen text from this video.')">Extract text</div>
+        <div class="preset" onclick="setPrompt('What is the mood or tone of this video? Describe the atmosphere.')">Mood & tone</div>
+        <div class="preset" onclick="setPrompt('Is there anything unusual or notable about this video? Flag anything concerning.')">Flag unusual</div>
+      </div>
+      <div style="margin-top:12px"><button class="btn" id="analyzeBtn" onclick="analyze()">🎬 Analyze video</button></div>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="generating" id="generating" style="display:none">
+      <span class="spin"></span> Analyzing video… (15-40s depending on length)
+      <div class="bar"><div class="bar-fg"></div></div>
+    </div>
+
+    <div class="result" id="result" style="display:none">
+      <h3>AI analysis</h3>
+      <textarea id="desc"></textarea>
+      <input id="title" placeholder="Note title (auto from URL if empty)" />
+      <div class="actions">
+        <button class="btn" onclick="saveNote()">Save as note</button>
+        <button class="btn sec" onclick="analyze()">Re-analyze</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  function setPrompt(p) { $('prompt').value = p }
+
+  async function analyze() {
+    const url = $('url').value.trim()
+    const prompt = $('prompt').value.trim()
+    if (!url || !prompt) { toast('URL and prompt required'); return }
+    const btn = $('analyzeBtn'); btn.disabled = true
+    $('result').style.display = 'none'; $('generating').style.display = 'block'
+    $('status').innerHTML = '<span class="spin"></span> fetching + analyzing video…'
+    try {
+      const res = await ObsidianShell.understandVideo(url, prompt)
+      $('desc').value = res.description
+      // auto title from URL
+      let title = ''
+      try { const u = new URL(url); title = u.pathname.split('/').pop()?.replace(/\.\w+$/, '') || u.hostname } catch { title = 'Video analysis' }
+      $('title').value = 'Video: ' + title
+      $('result').style.display = 'block'; $('generating').style.display = 'none'
+      $('status').textContent = 'Analysis complete'
+    } catch (e) { $('status').textContent = 'error: ' + e.message; $('generating').style.display = 'none'; toast('analysis failed') }
+    btn.disabled = false
+  }
+
+  async function saveNote() {
+    const desc = $('desc').value.trim()
+    if (!desc) { toast('analyze first'); return }
+    let title = $('title').value.trim() || 'Video analysis'
+    try {
+      const c = await ObsidianShell.createNote(title)
+      const md = `# ${title}\n\n**Source:** ${$('url').value}\n\n## Analysis\n\n${desc}\n\n_Analyzed by the Video Understanding app._\n`
+      await ObsidianShell.saveNote(c.id, md)
+      await ObsidianShell.openNote(title)
+      toast('note created + opened ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000) }
+</script>
+</body>
+</html>

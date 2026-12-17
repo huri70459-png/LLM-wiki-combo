@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Wiki</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1e1e1e; color: #dcddde; padding: 20px; min-height: 100vh; }
+  h1 { font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .sub { color: #8e8e8e; font-size: 12px; margin-bottom: 16px; }
+  .accent { width: 24px; height: 24px; background: linear-gradient(135deg, #7c3aed, #a78bfa); border-radius: 6px; display: inline-block; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #2a2a2a; }
+  .tab { padding: 8px 16px; cursor: pointer; font-size: 12px; color: #8e8e8e; border-bottom: 2px solid transparent; }
+  .tab.active { color: #dcddde; border-bottom-color: #7c3aed; }
+  .panel { max-width: 700px; }
+  label { display: block; font-size: 11px; text-transform: uppercase; color: #8e8e8e; margin: 10px 0 4px; letter-spacing: 0.5px; }
+  input, textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 13px; font-family: inherit; }
+  textarea { font-family: monospace; resize: vertical; min-height: 80px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 13px; margin-top: 8px; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .result { margin-top: 16px; background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; padding: 14px; min-height: 40px; }
+  .result h3 { font-size: 11px; color: #a78bfa; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .result .md { font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+  .result .md code { background: #0d0d0d; padding: 1px 5px; border-radius: 3px; color: #e5c07b; font-size: 12px; }
+  .cited { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #2a2a2a; }
+  .cited span { background: rgba(138,180,248,0.1); color: #8ab4f8; padding: 2px 8px; border-radius: 3px; font-size: 11px; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .hint { font-size: 11px; color: #6a6a6a; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <h1><span class="accent"></span> LLM Wiki</h1>
+  <div class="sub">Karpathy-style second brain · compilation over summarisation · zero-RAG. This standalone app calls the shell's wiki API via the bridge.</div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="ingest" onclick="setTab('ingest')">Ingest</div>
+    <div class="tab" data-tab="query" onclick="setTab('query')">Query</div>
+    <div class="tab" data-tab="audit" onclick="setTab('audit')">Audit</div>
+  </div>
+
+  <div class="panel" id="ingest">
+    <label>Title (optional)</label>
+    <input id="ingTitle" placeholder="Note title" />
+    <label>Source URL or paste text</label>
+    <textarea id="ingText" placeholder="Paste an article, transcript, or notes…">The LLM Wiki method: an LLM compiles sources into evergreen, link-rich markdown notes. Compilation over summarization. Zero-RAG — the vault IS the context.</textarea>
+    <button class="btn" id="ingBtn" onclick="doIngest()">✨ Ingest source</button>
+    <div class="result" id="ingResult" style="display:none"><h3>Compiled note</h3><div class="md" id="ingContent"></div></div>
+  </div>
+
+  <div class="panel" id="query" style="display:none">
+    <label>Question</label>
+    <textarea id="qText">What is the LLM Wiki and how does it relate to Memory-Tier3?</textarea>
+    <button class="btn" id="qBtn" onclick="doQuery()">→ Ask</button>
+    <div class="result" id="qResult" style="display:none"><h3>Answer</h3><div class="md" id="qContent"></div><div class="cited" id="qCited"></div></div>
+  </div>
+
+  <div class="panel" id="audit" style="display:none">
+    <button class="btn" onclick="doAudit()">Run audit</button>
+    <div class="result" id="aResult" style="display:none"><h3>Orphan notes</h3><div class="md" id="aOrphans"></div><h3 style="margin-top:12px">Suggested links</h3><div class="md" id="aLinks"></div></div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  function setTab(t) {
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === t))
+    ;['ingest','query','audit'].forEach(p => document.getElementById(p).style.display = p === t ? 'block' : 'none')
+  }
+  function renderMd(s) {
+    return (s || '')
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\[\[([^\]]+)\]\]/g, '<span style="color:#8ab4f8">[[$1]]</span>')
+      .replace(/^### (.+)$/gm, '<b>$1</b>')
+      .replace(/^## (.+)$/gm, '<b style="font-size:14px">$1</b>')
+      .replace(/^# (.+)$/gm, '<b style="font-size:16px">$1</b>')
+  }
+  async function doIngest() {
+    const btn = document.getElementById('ingBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Compiling…'
+    const r = document.getElementById('ingResult'); r.style.display = 'block'
+    document.getElementById('ingContent').innerHTML = '<span class="spin"></span>'
+    try {
+      const res = await ObsidianShell.ingestWiki({ raw: document.getElementById('ingText').value, title: document.getElementById('ingTitle').value })
+      document.getElementById('ingContent').innerHTML = res.note ? renderMd(res.note.content) : 'No content returned'
+      if (res.note) ObsidianShell.openNote(res.note.id)
+    } catch (e) { document.getElementById('ingContent').textContent = 'ERROR: ' + e.message }
+    btn.disabled = false; btn.innerHTML = '✨ Ingest source'
+  }
+  async function doQuery() {
+    const btn = document.getElementById('qBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Answering…'
+    const r = document.getElementById('qResult'); r.style.display = 'block'
+    document.getElementById('qContent').innerHTML = '<span class="spin"></span>'
+    try {
+      const res = await ObsidianShell.queryWiki(document.getElementById('qText').value)
+      document.getElementById('qContent').innerHTML = renderMd(res.answer)
+      document.getElementById('qCited').innerHTML = (res.cited || []).map(c => `<span>${c}</span>`).join('')
+    } catch (e) { document.getElementById('qContent').textContent = 'ERROR: ' + e.message }
+    btn.disabled = false; btn.innerHTML = '→ Ask'
+  }
+  async function doAudit() {
+    const r = document.getElementById('aResult'); r.style.display = 'block'
+    document.getElementById('aOrphans').innerHTML = '<span class="spin"></span>'
+    try {
+      const res = await ObsidianShell.auditWiki()
+      document.getElementById('aOrphans').innerHTML = (res.orphans || []).length ? res.orphans.map(o => `<span style="color:#e5c07b">[[${o}]]</span>`).join(' · ') : 'No orphans — every note is linked.'
+      document.getElementById('aLinks').innerHTML = (res.suggestions || []).length ? res.suggestions.map(s => `<div>${s.a} ↔ ${s.b} <span style="color:#6a6a6a">(${s.reason})</span></div>`).join('') : 'No suggestions.'
+    } catch (e) { document.getElementById('aOrphans').textContent = 'ERROR: ' + e.message }
+  }
+</script>
+</body>
+</html>

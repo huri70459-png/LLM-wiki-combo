@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quick Capture</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #131313; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .main { flex: 1; display: flex; flex-direction: column; padding: 20px; max-width: 640px; margin: 0 auto; width: 100%; }
+  .capture-box { background: #181818; border: 2px solid #2a2a2a; border-radius: 8px; padding: 4px; transition: border 0.15s; }
+  .capture-box:focus-within { border-color: #7c3aed; }
+  textarea { width: 100%; background: transparent; border: none; color: #dcddde; padding: 14px; font-size: 16px; font-family: inherit; resize: none; outline: none; min-height: 110px; line-height: 1.5; }
+  textarea::placeholder { color: #4a4a4a; }
+  .actions { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid #2a2a2a; align-items: center; }
+  .actions .meta { font-size: 10px; color: #6a6a6a; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.4; }
+  .gate { display: flex; gap: 6px; align-items: center; padding: 0 12px 8px; flex-wrap: wrap; }
+  .gate .chip { font-size: 10px; padding: 3px 8px; border-radius: 4px; background: #0d0d0d; border: 1px solid #2a2a2a; color: #8e8e8e; }
+  .gate .chip.on { color: #a78bfa; border-color: #4c3a8f; }
+  .recent { margin-top: 20px; flex: 1; overflow-y: auto; }
+  .recent h3 { font-size: 10px; text-transform: uppercase; color: #a78bfa; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .cap { background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; padding: 10px 12px; margin-bottom: 6px; font-size: 12px; cursor: pointer; }
+  .cap:hover { border-color: #7c3aed; }
+  .cap .time { font-size: 10px; color: #6a6a6a; margin-bottom: 4px; }
+  .cap .text { color: #dcddde; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+  .cap .badges { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+  .cap .b { font-size: 9px; padding: 2px 6px; border-radius: 3px; background: #0d0d0d; border: 1px solid #2a2a2a; color: #8e8e8e; }
+  .cap .b.route { color: #8ab4f8; }
+  .cap .b.fold { color: #f2b74a; }
+  .cap .b.redact { color: #e57373; }
+  .cap .b.fix { color: #4caf50; }
+  .empty { text-align: center; color: #4a4a4a; padding: 20px; font-style: italic; font-size: 11px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 80%; }
+  .toast.show { opacity: 1; }
+  .toast.warn { border-color: #f2b74a; color: #f2b74a; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">⚡</div>
+    <div>
+      <h1>Quick Capture</h1>
+      <div class="sub">Zero-save — routed, deduped, redacted at the gate (Ctrl+Enter)</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="main">
+    <div class="capture-box">
+      <textarea id="text" placeholder="Paste anything — an idea, a link, a terminal error…" autofocus></textarea>
+      <div class="actions">
+        <span class="meta" id="meta">Ctrl+Enter to capture</span>
+        <button class="btn" id="cap" onclick="capture()">Capture</button>
+      </div>
+    </div>
+
+    <div class="recent">
+      <h3>This session</h3>
+      <div id="recent"><div class="empty">No captures yet. Everything you capture goes through the gate: secrets redacted, duplicates folded, routed to the best folder.</div></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  const history = []   // captures made in this pane session (client-side only)
+
+  async function init() {
+    // probe the read model once so the badge reflects the real pipeline state
+    try {
+      const info = await ObsidianShell.send('getCaptureInfo', {})
+      if (info && info.enabled === false) {
+        $('conn').className = 'conn wait'; $('conn').textContent = 'pipeline off'
+        $('meta').textContent = 'capture pipeline disabled in Settings'
+      } else {
+        $('conn').className = 'conn ok'; $('conn').textContent = 'gate ready'
+      }
+    } catch (e) {
+      $('conn').className = 'conn wait'; $('conn').textContent = 'gate ready'
+    }
+  }
+
+  async function capture() {
+    const text = $('text').value.trim()
+    if (!text) return
+    const btn = $('cap'); btn.disabled = true
+    try {
+      const res = await ObsidianShell.capture(text)
+      const ts = new Date().toLocaleTimeString()
+      history.unshift({
+        time: ts,
+        title: res.note ? res.note.title : '(capture)',
+        text,
+        folded: !!res.folded,
+        occurrences: res.occurrences || 1,
+        route: res.route ? (res.route.fallback ? res.route.folderName + ' (fallback)' : res.route.folderName + ' · ' + Math.round((res.route.confidence || 0) * 100) + '%') : null,
+        redacted: res.redacted || 0,
+        fix: res.action ? (res.action.status === 'suggested' ? res.action.summary : 'error detected') : null,
+      })
+      if (history.length > 12) history.length = 12
+      renderRecent()
+      $('text').value = ''
+      if (res.folded) toast(`folded into "${res.note.title}" — occurrence ${res.occurrences}`, true)
+      else toast(`captured → ${res.route ? res.route.folderName : 'Inbox'}${res.redacted ? ' · ' + res.redacted + ' secret' + (res.redacted > 1 ? 's' : '') + ' redacted' : ''}`)
+    } catch (e) {
+      toast('error: ' + e.message, true)
+    }
+    btn.disabled = false
+  }
+
+  function renderRecent() {
+    if (!history.length) return
+    $('recent').innerHTML = history.map(c => `<div class="cap">
+      <div class="time">${c.time} · ${esc(c.title)}</div>
+      <div class="text">${esc(c.text).slice(0, 220)}</div>
+      <div class="badges">
+        ${c.route ? `<span class="b route">→ ${esc(c.route)}</span>` : ''}
+        ${c.folded ? `<span class="b fold">fold ×${c.occurrences}</span>` : ''}
+        ${c.redacted ? `<span class="b redact">${c.redacted} redacted</span>` : ''}
+        ${c.fix ? `<span class="b fix">fix: ${esc(c.fix)}</span>` : ''}
+      </div>
+    </div>`).join('')
+  }
+
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') }
+  function toast(msg, warn) { const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (warn ? ' warn' : ''); setTimeout(() => t.classList.remove('show'), 2600) }
+
+  $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); capture() } })
+  init()
+</script>
+</body>
+</html>

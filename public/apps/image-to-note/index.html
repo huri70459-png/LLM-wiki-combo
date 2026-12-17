@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Image to Note</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#56b6c2,#7c3aed); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 720px; margin: 0 auto; width: 100%; }
+  .drop { border: 2px dashed #3a3a3a; border-radius: 12px; padding: 40px; text-align: center; cursor: pointer; transition: border 0.15s, background 0.15s; margin-bottom: 16px; }
+  .drop:hover { border-color: #7c3aed; background: rgba(124,58,237,0.05); }
+  .drop.drag { border-color: #7c3aed; background: rgba(124,58,237,0.1); }
+  .drop .ic { font-size: 32px; margin-bottom: 8px; }
+  .drop .t { font-size: 14px; color: #dcddde; margin-bottom: 4px; }
+  .drop .h { font-size: 11px; color: #6a6a6a; }
+  .preview { margin-bottom: 16px; text-align: center; }
+  .preview img { max-width: 100%; max-height: 300px; border-radius: 8px; border: 1px solid #2a2a2a; }
+  .prompt-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .prompt-row input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 12px; outline: none; }
+  .prompt-row input:focus { border-color: #7c3aed; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .result { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; margin-top: 12px; }
+  .result h3 { font-size: 11px; color: #56b6c2; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .result .md { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .result textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 12px; min-height: 120px; resize: vertical; font-family: inherit; outline: none; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .title-input { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; margin-bottom: 8px; outline: none; }
+  .title-input:focus { border-color: #7c3aed; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🖼️</div>
+    <div>
+      <h1>Image to Note</h1>
+      <div class="sub">Upload or paste an image → VLM describes it → save as a note</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="drop" id="drop" onclick="document.getElementById('file').click()">
+      <div class="ic">📷</div>
+      <div class="t">Click to upload, or drag & drop an image</div>
+      <div class="h">PNG, JPEG, WebP, GIF — or paste from clipboard (Ctrl+V)</div>
+      <input type="file" id="file" accept="image/*" style="display:none" onchange="onFile(event)" />
+    </div>
+
+    <div id="work" style="display:none">
+      <div class="preview"><img id="img" /></div>
+      <div class="prompt-row">
+        <input id="prompt" placeholder="Optional: custom prompt for the VLM (e.g. 'Extract all text as OCR')" />
+        <button class="btn" id="descBtn" onclick="describe()">Describe image</button>
+      </div>
+      <div class="result" id="result" style="display:none">
+        <h3>VLM description</h3>
+        <textarea id="desc" ></textarea>
+        <input class="title-input" id="title" placeholder="Note title (auto from first line if empty)" style="margin-top:8px" />
+        <div class="actions">
+          <button class="btn" onclick="saveNote()">Save as note</button>
+          <button class="btn sec" onclick="reset()">New image</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let currentImage = null // {base64, mime, dataUrl}
+
+  function onFile(e) {
+    const f = e.target.files[0]
+    if (f) loadFile(f)
+  }
+  function loadFile(f) {
+    const r = new FileReader()
+    r.onload = () => {
+      const dataUrl = r.result
+      const base64 = dataUrl.split(',')[1]
+      const mime = f.type
+      currentImage = { base64, mime, dataUrl }
+      $('img').src = dataUrl
+      $('work').style.display = 'block'
+      $('result').style.display = 'none'
+      $('desc').value = ''
+      $('title').value = ''
+    }
+    r.readAsDataURL(f)
+  }
+
+  // drag & drop
+  const drop = $('drop')
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag') })
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag'))
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) loadFile(f) })
+
+  // paste from clipboard
+  window.addEventListener('paste', e => {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (const it of items) {
+      if (it.type.startsWith('image/')) { loadFile(it.getAsFile()); break }
+    }
+  })
+
+  async function describe() {
+    if (!currentImage) return
+    const btn = $('descBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Analysing…'
+    try {
+      const res = await ObsidianShell.describeImage(currentImage.base64, currentImage.mime, $('prompt').value || undefined)
+      $('desc').value = res.description
+      $('result').style.display = 'block'
+      // auto-suggest a title from the first line
+      const firstLine = res.description.split('\n')[0].replace(/^#+\s*/, '').slice(0, 60)
+      $('title').value = firstLine || 'Image note'
+    } catch (e) { toast('error: ' + e.message) }
+    btn.disabled = false; btn.textContent = 'Describe image'
+  }
+
+  async function saveNote() {
+    const desc = $('desc').value.trim()
+    if (!desc) { toast('describe the image first'); return }
+    let title = $('title').value.trim()
+    if (!title) { title = desc.split('\n')[0].replace(/^#+\s*/, '').slice(0, 60) || 'Image note' }
+    try {
+      const c = await ObsidianShell.createNote(title)
+      const md = `# ${title}\n\n![image](${currentImage.dataUrl})\n\n## Description\n\n${desc}\n\n_Image captured and analysed by the Image to Note app._\n`
+      await ObsidianShell.saveNote(c.id, md)
+      await ObsidianShell.openNote(title)
+      toast('note created + opened ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function reset() { currentImage = null; $('work').style.display = 'none'; $('file').value = '' }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000) }
+</script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pomodoro</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#e05555,#f87171); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .nav { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; gap: 18px; }
+  .modes { display: flex; gap: 6px; }
+  .mode { background: #1e1e1e; border: 1px solid #2a2a2a; color: #8e8e8e; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .mode.active { background: #7c3aed; color: white; border-color: #7c3aed; }
+  .ring-wrap { position: relative; width: 220px; height: 220px; }
+  .ring { transform: rotate(-90deg); }
+  .ring-bg { stroke: #2a2a2a; }
+  .ring-fg { stroke: #7c3aed; transition: stroke-dashoffset 1s linear; }
+  &.break .ring-fg { stroke: #4caf50; }
+  .time { position: absolute; inset: 0; display: grid; place-items: center; font-size: 42px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 120px; font-size: 11px; text-transform: uppercase; color: #8e8e8e; letter-spacing: 1px; }
+  .controls { display: flex; gap: 10px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 10px 22px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .task-row { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #8e8e8e; }
+  .task-row input { background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 6px 10px; border-radius: 4px; font-size: 12px; width: 280px; outline: none; }
+  .task-row input:focus { border-color: #7c3aed; }
+  .stats { display: flex; gap: 24px; padding: 10px 16px; background: #181818; border-top: 1px solid #2a2a2a; font-size: 11px; color: #8e8e8e; }
+  .stats b { color: #dcddde; font-size: 14px; }
+  .stats .item { display: flex; flex-direction: column; align-items: center; }
+  .log-link { margin-left: auto; color: #8ab4f8; cursor: pointer; font-size: 11px; }
+  .log-link:hover { text-decoration: underline; }
+  .toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #3a3a3a; color: #dcddde; padding: 8px 16px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🍅</div>
+    <div>
+      <h1>Pomodoro</h1>
+      <div class="sub">Focus timer that logs completed sessions to a vault note</div>
+    </div>
+    <div class="nav">
+      <div class="conn wait" id="conn">…</div>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="modes">
+      <div class="mode active" data-min="25" data-label="Focus">Focus 25</div>
+      <div class="mode" data-min="5" data-label="Short break">Short 5</div>
+      <div class="mode" data-min="15" data-label="Long break">Long 15</div>
+    </div>
+    <div class="ring-wrap" id="ringWrap">
+      <svg class="ring" width="220" height="220">
+        <circle class="ring-bg" cx="110" cy="110" r="100" fill="none" stroke-width="8" />
+        <circle class="ring-fg" cx="110" cy="110" r="100" fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="628.3" stroke-dashoffset="0" id="ringFg" />
+      </svg>
+      <div class="time" id="time">25:00</div>
+      <div class="label" id="label">FOCUS</div>
+    </div>
+    <div class="task-row">
+      <span>working on:</span>
+      <input id="task" placeholder="What are you focusing on? (optional)" />
+    </div>
+    <div class="controls">
+      <button class="btn" id="startBtn" onclick="toggle()">Start</button>
+      <button class="btn sec" onclick="reset()">Reset</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="item"><b id="s-today">0</b><span>sessions today</span></div>
+    <div class="item"><b id="s-focus">0m</b><span>focus today</span></div>
+    <div class="item"><b id="s-total">0</b><span>total logged</span></div>
+    <span class="log-link" onclick="openLog()">open Pomodoro Log note →</span>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  const LOG_NOTE = 'Pomodoro Log'
+  const CIRC = 628.3 // 2 * PI * 100
+  let mode = { min: 25, label: 'Focus', kind: 'focus' }
+  let remaining = 25 * 60 // seconds
+  let total = 25 * 60
+  let running = false
+  let timer = null
+  let logNoteId = null
+  let logEntries = [] // {ts, mode, min, task}
+
+  function fmtTime(s) { const m = Math.floor(s/60), r = s%60; return `${String(m).padStart(2,'0')}:${String(r).padStart(2,'0')}` }
+
+  function render() {
+    $('time').textContent = fmtTime(remaining)
+    $('label').textContent = mode.label.toUpperCase()
+    const pct = total > 0 ? remaining / total : 0
+    $('ringFg').style.strokeDashoffset = CIRC * (1 - pct)
+    $('ringFg').setAttribute('stroke', mode.kind === 'focus' ? '#7c3aed' : '#4caf50')
+    $('startBtn').textContent = running ? 'Pause' : 'Start'
+    document.querySelectorAll('.mode').forEach(m => m.classList.toggle('active', parseInt(m.dataset.min) === mode.min && m.dataset.label === mode.label))
+  }
+
+  function toggle() {
+    if (running) { running = false; clearInterval(timer); $('startBtn').textContent = 'Start' }
+    else { running = true; $('startBtn').textContent = 'Pause'; timer = setInterval(tick, 1000) }
+  }
+  function tick() {
+    if (remaining > 0) { remaining--; render() }
+    if (remaining === 0) { complete() }
+  }
+  function reset() { running = false; clearInterval(timer); remaining = mode.min * 60; total = mode.min * 60; render() }
+
+  function setMode(m) { mode = m; reset() }
+  document.querySelectorAll('.mode').forEach(el => el.addEventListener('click', () => setMode({ min: parseInt(el.dataset.min), label: el.dataset.label, kind: el.dataset.min === 25 ? 'focus' : 'break' })))
+
+  async function complete() {
+    running = false; clearInterval(timer)
+    toast(`${mode.label} complete! Logged to vault ✓`)
+    // log this session
+    const entry = { ts: new Date().toISOString(), mode: mode.label, min: mode.min, task: $('task').value.trim() }
+    logEntries.push(entry)
+    await saveLog()
+    // auto-advance: after focus, go to break; after break, back to focus
+    if (mode.kind === 'focus') setMode({ min: 5, label: 'Short break', kind: 'break' })
+    else setMode({ min: 25, label: 'Focus', kind: 'focus' })
+    renderStats()
+  }
+
+  async function saveLog() {
+    const content = '# Pomodoro Log\n\n' + logEntries.map(e => `- **${e.ts}** — ${e.mode} (${e.min}m)${e.task ? ' · ' + e.task : ''}`).join('\n') + '\n\n_Logged from the Pomodoro app._'
+    try {
+      if (logNoteId) await ObsidianShell.saveNote(logNoteId, content)
+      else { const created = await ObsidianShell.createNote(LOG_NOTE); logNoteId = created.id; await ObsidianShell.saveNote(logNoteId, content) }
+    } catch (e) { console.error(e) }
+  }
+
+  async function openLog() {
+    try { await ObsidianShell.openNote(LOG_NOTE) } catch (e) {}
+  }
+
+  function renderStats() {
+    const today = new Date().toDateString()
+    const todayEntries = logEntries.filter(e => new Date(e.ts).toDateString() === today)
+    const focusMin = todayEntries.filter(e => e.kind !== 'break' || e.mode === 'Focus').reduce((s,e) => s + (e.mode === 'Focus' ? e.min : 0), 0)
+    $('s-today').textContent = todayEntries.length
+    $('s-focus').textContent = focusMin + 'm'
+    $('s-total').textContent = logEntries.length
+  }
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2500) }
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const existing = notes.find(n => n.title === LOG_NOTE)
+      if (existing) {
+        logNoteId = existing.id
+        const note = await ObsidianShell.getNote(existing.id)
+        // parse existing entries (lines like "- **ISO** — Focus (25m)")
+        const re = /-\s+\*\*([^*]+)\*\*\s+—\s+(.+?)\s+\((\d+)m\)(?:\s+·\s+(.+))?$/gm
+        let m; while ((m = re.exec(note.content || '')) !== null) logEntries.push({ ts: m[1], mode: m[2], min: parseInt(m[3]), task: m[4] || '' })
+      }
+      $('conn').className = 'conn ok'; $('conn').textContent = 'ready'
+      renderStats(); render()
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error'; render() }
+  }
+
+  init()
+</script>
+</body>
+</html>

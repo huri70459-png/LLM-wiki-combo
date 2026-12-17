@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Voice Capture</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#e05555,#f87171); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 640px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; align-items: center; }
+  .mic-wrap { position: relative; width: 160px; height: 160px; display: grid; place-items: center; margin: 20px 0; }
+  .mic-btn { width: 100px; height: 100px; border-radius: 50%; background: #7c3aed; border: none; cursor: pointer; display: grid; place-items: center; font-size: 36px; transition: transform 0.15s, background 0.15s; position: relative; z-index: 2; }
+  .mic-btn:hover { background: #6d28d9; transform: scale(1.05); }
+  .mic-btn.recording { background: #e05555; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+  .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #7c3aed; opacity: 0; }
+  .mic-btn.recording ~ .ring { animation: expand 1.4s ease-out infinite; }
+  @keyframes expand { 0% { transform: scale(0.6); opacity: 0.8; } 100% { transform: scale(1.2); opacity: 0; } }
+  .status { font-size: 13px; color: #8e8e8e; margin-bottom: 16px; text-align: center; }
+  .status.rec { color: #e05555; font-weight: 600; }
+  .timer { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 16px; color: #dcddde; }
+  .controls { display: flex; gap: 10px; margin-bottom: 20px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.4; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .result { width: 100%; background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; }
+  .result h3 { font-size: 11px; color: #e05555; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .result textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 10px; border-radius: 4px; font-size: 14px; min-height: 120px; resize: vertical; font-family: inherit; outline: none; line-height: 1.5; }
+  .result input { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; margin-top: 8px; outline: none; }
+  .result .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .audio-preview { margin: 10px 0; }
+  .audio-preview audio { width: 100%; height: 32px; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #e05555; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .hint { font-size: 11px; color: #6a6a6a; margin-top: 20px; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🎙️</div>
+    <div>
+      <h1>Voice Capture</h1>
+      <div class="sub">Record audio → ASR transcribes → save as a note</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="mic-wrap">
+      <button class="mic-btn" id="mic" onclick="toggleRecord()">🎙️</button>
+      <div class="ring"></div>
+    </div>
+    <div class="status" id="status">Click the mic to start recording</div>
+    <div class="timer" id="timer">00:00</div>
+    <div class="controls">
+      <button class="btn sec" id="cancel" onclick="cancelRec()" style="display:none">Cancel</button>
+    </div>
+
+    <div class="result" id="result" style="display:none">
+      <h3>Transcription</h3>
+      <div class="audio-preview"><audio id="audio" controls></audio></div>
+      <textarea id="text" placeholder="Transcription will appear here…"></textarea>
+      <input id="title" placeholder="Note title (auto from first line if empty)" />
+      <div class="actions">
+        <button class="btn" onclick="saveNote()">Save as note</button>
+        <button class="btn sec" onclick="reset()">New recording</button>
+      </div>
+    </div>
+
+    <div class="hint">Uses your browser's MediaRecorder API (Chrome/Firefox).<br>The audio is sent to the shell's ASR endpoint for transcription.</div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let mediaRecorder = null
+  let chunks = []
+  let recording = false
+  let startTime = 0
+  let timerInt = null
+  let audioBase64 = null
+  let audioBlob = null
+
+  async function toggleRecord() {
+    if (recording) { stopRecord(); return }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      chunks = []
+      // prefer webm/opus; fall back to whatever the browser supports
+      const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : ''
+      mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data) }
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach(t => t.stop())
+        audioBlob = new Blob(chunks, { type: mime || 'audio/webm' })
+        const url = URL.createObjectURL(audioBlob)
+        $('audio').src = url
+        // convert to base64
+        const r = new FileReader()
+        r.onload = () => { audioBase64 = r.result.split(',')[1]; transcribe() }
+        r.readAsDataURL(audioBlob)
+      }
+      mediaRecorder.start()
+      recording = true
+      $('mic').classList.add('recording')
+      $('mic').textContent = '⏹'
+      $('status').className = 'status rec'
+      $('status').textContent = 'Recording… click to stop'
+      $('cancel').style.display = 'inline-block'
+      $('result').style.display = 'none'
+      startTime = Date.now()
+      timerInt = setInterval(updateTimer, 1000)
+    } catch (e) { toast('mic error: ' + e.message) }
+  }
+
+  function stopRecord() {
+    if (mediaRecorder && recording) { mediaRecorder.stop(); recording = false; $('mic').classList.remove('recording'); $('mic').textContent = '🎙️'; $('status').className = 'status'; $('status').textContent = 'Processing…'; clearInterval(timerInt); $('cancel').style.display = 'none' }
+  }
+  function cancelRec() {
+    if (mediaRecorder && recording) { mediaRecorder.stop(); recording = false; $('mic').classList.remove('recording'); $('mic').textContent = '🎙️'; $('status').className = 'status'; $('status').textContent = 'Click the mic to start recording'; clearInterval(timerInt); $('cancel').style.display = 'none'; $('timer').textContent = '00:00' }
+  }
+  function updateTimer() {
+    const s = Math.floor((Date.now() - startTime) / 1000)
+    $('timer').textContent = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`
+  }
+
+  async function transcribe() {
+    if (!audioBase64) return
+    $('status').innerHTML = '<span class="spin"></span> Transcribing…'
+    try {
+      const res = await ObsidianShell.transcribeAudio(audioBase64)
+      $('text').value = res.text
+      $('result').style.display = 'block'
+      $('title').value = res.text.split('\n')[0].slice(0, 60) || 'Voice note'
+      $('status').textContent = 'Transcription complete'
+      $('timer').textContent = '00:00'
+    } catch (e) { $('status').textContent = 'error: ' + e.message; toast('transcription failed') }
+  }
+
+  async function saveNote() {
+    const text = $('text').value.trim()
+    if (!text) { toast('no text to save'); return }
+    let title = $('title').value.trim()
+    if (!title) title = text.split('\n')[0].slice(0, 60) || 'Voice note'
+    try {
+      const c = await ObsidianShell.createNote(title)
+      const md = `# ${title}\n\n_Transcribed from a voice recording._\n\n${text}\n`
+      await ObsidianShell.saveNote(c.id, md)
+      await ObsidianShell.openNote(title)
+      toast('note created + opened ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function reset() { $('result').style.display = 'none'; audioBase64 = null; $('status').textContent = 'Click the mic to start recording'; $('timer').textContent = '00:00' }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000) }
+</script>
+</body>
+</html>

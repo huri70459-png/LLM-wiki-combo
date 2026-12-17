@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Blog Writer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .main { display: grid; grid-template-columns: 1fr 1fr; flex: 1; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; }
+  .pane-head { padding: 6px 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #6a6a6a; border-bottom: 1px solid #2a2a2a; background: #181818; }
+  .pane.left { border-right: 1px solid #2a2a2a; }
+  #title { background: transparent; border: none; color: #dcddde; font-size: 22px; font-weight: 700; padding: 16px 20px 4px; outline: none; font-family: inherit; }
+  #title::placeholder { color: #4a4a4a; }
+  #body { flex: 1; background: transparent; border: none; color: #dcddde; font-family: 'SF Mono', 'Monaco', monospace; font-size: 13px; line-height: 1.7; padding: 8px 20px 20px; resize: none; outline: none; }
+  #body::placeholder { color: #4a4a4a; }
+  .preview { padding: 20px; overflow-y: auto; font-size: 14px; line-height: 1.7; }
+  .preview h1 { font-size: 24px; margin-bottom: 8px; border-bottom: 1px solid #2a2a2a; padding-bottom: 4px; }
+  .preview h2 { font-size: 18px; margin: 16px 0 6px; }
+  .preview h3 { font-size: 15px; margin: 12px 0 4px; }
+  .preview p { margin: 8px 0; }
+  .preview code { background: #0d0d0d; padding: 1px 5px; border-radius: 3px; color: #e5c07b; font-size: 12px; }
+  .preview pre { background: #0d0d0d; padding: 10px; border-radius: 4px; overflow-x: auto; }
+  .preview pre code { background: none; padding: 0; }
+  .preview ul, .preview ol { margin: 8px 0; padding-left: 24px; }
+  .preview a { color: #8ab4f8; }
+  .preview blockquote { border-left: 3px solid #7c3aed; padding-left: 12px; color: #8e8e8e; margin: 8px 0; }
+  .preview img { max-width: 100%; border-radius: 4px; }
+  .llm-panel { background: #181818; border-top: 1px solid #2a2a2a; padding: 10px 16px; }
+  .llm-panel .label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; margin-bottom: 4px; }
+  .llm-row { display: flex; gap: 6px; }
+  .llm-row input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 6px; border-radius: 4px; font-size: 12px; outline: none; }
+  .llm-row input:focus { border-color: #7c3aed; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .toast { position: fixed; bottom: 16px; right: 16px; background: #252525; border: 1px solid #3a3a3a; color: #dcddde; padding: 8px 14px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">✍️</div>
+    <div>
+      <h1>Blog Writer</h1>
+      <div class="sub">Drafts saved as vault notes · LLM outline + research via the shell</div>
+    </div>
+    <div class="tools">
+      <button class="btn sec" id="newBtn" onclick="newDraft()">New</button>
+      <button class="btn sec" id="openBtn" onclick="openDraft()">Open</button>
+      <button class="btn" id="saveBtn" onclick="save()">Save</button>
+      <div class="conn wait" id="conn">…</div>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="pane left">
+      <div class="pane-head">✎ Editor</div>
+      <input id="title" placeholder="Untitled draft" />
+      <textarea id="body" placeholder="# Start writing…&#10;&#10;Use **markdown**. Click 'Outline' to let the LLM draft a structure, or 'Research' to ingest a URL into the vault."></textarea>
+      <div class="llm-panel">
+        <div class="label">LLM helpers (via shell bridge)</div>
+        <div class="llm-row">
+          <input id="llmQ" placeholder="Ask the wiki to outline or expand…" value="Outline a blog post about the LLM Wiki method" />
+          <button class="btn sec" id="outlineBtn" onclick="llmOutline()">Outline</button>
+          <button class="btn sec" id="researchBtn" onclick="llmResearch()">Research URL</button>
+        </div>
+      </div>
+    </div>
+    <div class="pane">
+      <div class="pane-head">👁 Preview</div>
+      <div class="preview" id="preview"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let noteId = null
+  let saveTimer = null
+
+  function renderPreview() {
+    const md = '# ' + ($('title').value || 'Untitled') + '\n\n' + $('body').value
+    $('preview').innerHTML = mdToHtml(md)
+  }
+  function mdToHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\*([^*]+)\*/g, '<i>$1</i>')
+      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+      .replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>')
+      .replace(/^[-*] (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>)/s, m => '<ul>' + m + '</ul>')
+      .replace(/\n\n/g, '</p><p>')
+      .replace(/^(?!<[hupblo])(.+)$/gm, '<p>$1</p>')
+      .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank">$1</a>')
+  }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1800) }
+
+  async function save() {
+    const title = $('title').value.trim() || 'Untitled draft'
+    const content = '# ' + title + '\n\n' + $('body').value
+    try {
+      $('saveBtn').disabled = true
+      if (noteId) {
+        await ObsidianShell.saveNote(noteId, content)
+        toast('saved ✓')
+      } else {
+        const created = await ObsidianShell.createNote(title)
+        noteId = created.id
+        await ObsidianShell.saveNote(noteId, content)
+        $('conn').className = 'conn ok'; $('conn').textContent = 'draft: ' + title.slice(0,18)
+        toast('created + saved ✓')
+      }
+    } catch (e) { toast('error: ' + e.message) }
+    $('saveBtn').disabled = false
+  }
+
+  function autoSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { if (noteId) save() }, 2000) }
+
+  async function newDraft() { noteId = null; $('title').value = ''; $('body').value = ''; $('conn').className = 'conn wait'; $('conn').textContent = 'new draft'; renderPreview() }
+
+  async function openDraft() {
+    const title = prompt('Open note by title:', 'Start here')
+    if (!title) return
+    try {
+      const note = await ObsidianShell.getNote(title)
+      noteId = note.id
+      // strip leading H1 if it matches
+      const body = (note.body || note.content || '').replace(/^#\s+.+\n?/, '')
+      $('title').value = note.title
+      $('body').value = body
+      $('conn').className = 'conn ok'; $('conn').textContent = 'draft: ' + note.title.slice(0,18)
+      renderPreview()
+      toast('opened ' + note.title)
+    } catch (e) { toast('not found') }
+  }
+
+  async function llmOutline() {
+    const btn = $('outlineBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'
+    try {
+      const q = $('llmQ').value || 'Outline a blog post about ' + ($('title').value || 'the topic')
+      const res = await ObsidianShell.queryWiki(q)
+      // append the answer as an outline section
+      $('body').value = ($('body').value ? $('body').value + '\n\n' : '') + '## Outline (from wiki)\n\n' + res.answer + '\n'
+      renderPreview(); autoSave()
+      toast('outline appended ✓')
+    } catch (e) { toast('error: ' + e.message) }
+    btn.disabled = false; btn.textContent = 'Outline'
+  }
+
+  async function llmResearch() {
+    const url = prompt('URL to ingest into the vault:', 'https://karpathy.bearblog.dev/')
+    if (!url) return
+    const btn = $('researchBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'
+    try {
+      toast('compiling source… (10-20s)')
+      const res = await ObsidianShell.ingestWiki({ url })
+      if (res.note) {
+        // link the compiled note into the draft
+        $('body').value = ($('body').value ? $('body').value + '\n\n' : '') + '## Research\n\nSee [[' + res.note.title + ']] for the compiled source.\n'
+        renderPreview(); autoSave()
+        toast('research linked ✓')
+      }
+    } catch (e) { toast('error: ' + e.message) }
+    btn.disabled = false; btn.textContent = 'Research URL'
+  }
+
+  $('title').addEventListener('input', () => { renderPreview(); autoSave() })
+  $('body').addEventListener('input', () => { renderPreview(); autoSave() })
+  $('conn').className = 'conn wait'; $('conn').textContent = 'unsaved'
+  renderPreview()
+</script>
+</body>
+</html>

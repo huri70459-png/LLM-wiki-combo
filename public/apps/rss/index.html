@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ingest Queue</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .add-panel { padding: 14px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .add-panel label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; display: block; margin-bottom: 4px; }
+  textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 12px; font-family: 'SF Mono', monospace; resize: vertical; min-height: 60px; outline: none; }
+  textarea:focus { border-color: #7c3aed; }
+  .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .progress { flex: 1; height: 6px; background: #0d0d0d; border-radius: 3px; overflow: hidden; }
+  .progress-fg { height: 100%; background: #7c3aed; transition: width 0.3s; }
+  .body { flex: 1; overflow-y: auto; padding: 12px 16px; }
+  .qitem { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
+  .qitem.processing { border-color: #8ab4f8; }
+  .qitem.done { border-color: #2d4a2f; }
+  .qitem.failed { border-color: #4a2d2d; }
+  .qicon { width: 20px; text-align: center; font-size: 14px; }
+  .qurl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'SF Mono', monospace; font-size: 11px; color: #8ab4f8; cursor: pointer; }
+  .qurl:hover { text-decoration: underline; }
+  .qstatus { font-size: 10px; padding: 2px 8px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .qstatus.pending { background: rgba(138,180,248,0.1); color: #8ab4f8; }
+  .qstatus.processing { background: rgba(138,180,248,0.2); color: #8ab4f8; }
+  .qstatus.completed { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .qstatus.failed { background: rgba(224,85,85,0.15); color: #e05555; }
+  .qdel { color: #6a6a6a; cursor: pointer; opacity: 0; }
+  .qitem:hover .qdel { opacity: 1; }
+  .qdel:hover { color: #e05555; }
+  .empty { text-align: center; color: #4a4a4a; padding: 40px; font-style: italic; font-size: 12px; }
+  .stats { display: flex; gap: 16px; padding: 8px 16px; background: #181818; border-top: 1px solid #2a2a2a; font-size: 11px; color: #8e8e8e; }
+  .stats b { color: #dcddde; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📥</div>
+    <div>
+      <h1>Ingest Queue</h1>
+      <div class="sub">Batch-compile URLs into the LLM Wiki</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="add-panel">
+    <label>Paste URLs (one per line) — each will be compiled into a wiki note</label>
+    <textarea id="urls" placeholder="https://example.com/article-1&#10;https://example.com/article-2&#10;https://karpathy.bearblog.dev/"></textarea>
+    <div class="row">
+      <button class="btn" onclick="addUrls()">+ Add to queue</button>
+      <button class="btn sec" id="processBtn" onclick="processNext()">Process next</button>
+      <button class="btn sec" onclick="processAll()">Process all</button>
+      <button class="btn sec" onclick="clearDone()">Clear done</button>
+      <div class="progress"><div class="progress-fg" id="prog" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <div class="body" id="queue">
+    <div class="empty">No URLs queued. Paste some above and click "+ Add to queue".</div>
+  </div>
+
+  <div class="stats">
+    <span>Pending: <b id="s-pending">0</b></span>
+    <span>Processing: <b id="s-proc">0</b></span>
+    <span>Done: <b id="s-done">0</b></span>
+    <span>Failed: <b id="s-fail">0</b></span>
+    <span style="margin-left:auto">Queue persists in the "Ingest Queue" note</span>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  const QUEUE_NOTE = 'Ingest Queue'
+  let queue = [] // {id, url, status, noteId, title, error}
+  let queueNoteId = null
+  let processing = false
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const existing = notes.find(n => n.title === QUEUE_NOTE)
+      if (existing) {
+        queueNoteId = existing.id
+        const note = await ObsidianShell.getNote(existing.id)
+        const m = (note.content || '').match(/```queue\n([\s\S]*?)\n```/)
+        if (m) { try { queue = JSON.parse(m[1]) } catch (e) {} }
+      }
+      $('conn').className = 'conn ok'; $('conn').textContent = `${queue.length} queued`
+      render()
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error' }
+  }
+
+  function render() {
+    const body = $('queue')
+    if (!queue.length) { body.innerHTML = '<div class="empty">No URLs queued. Paste some above and click "+ Add to queue".</div>' }
+    else {
+      body.innerHTML = queue.map((q, i) => `
+        <div class="qitem ${q.status}">
+          <span class="qicon">${q.status === 'completed' ? '✓' : q.status === 'failed' ? '✗' : q.status === 'processing' ? '<span class="spin"></span>' : '📋'}</span>
+          <span class="qurl" onclick="${q.noteId ? `ObsidianShell.openNote('${(q.title||'').replace(/'/g,"\\'")}')` : `window.open('${q.url}','_blank')`}">${q.url}</span>
+          ${q.title ? `<span style="font-size:10px;color:#6a6a6a">${q.title.slice(0,30)}</span>` : ''}
+          <span class="qstatus ${q.status}">${q.status}</span>
+          <span class="qdel" onclick="delItem(${i})">×</span>
+        </div>`).join('')
+    }
+    const pending = queue.filter(q => q.status === 'pending').length
+    const proc = queue.filter(q => q.status === 'processing').length
+    const done = queue.filter(q => q.status === 'completed').length
+    const fail = queue.filter(q => q.status === 'failed').length
+    $('s-pending').textContent = pending
+    $('s-proc').textContent = proc
+    $('s-done').textContent = done
+    $('s-fail').textContent = fail
+    $('prog').style.width = queue.length ? (done + fail) / queue.length * 100 + '%' : '0%'
+    $('processBtn').disabled = processing || pending === 0
+  }
+
+  async function addUrls() {
+    const text = $('urls').value.trim()
+    if (!text) return
+    const urls = text.split('\n').map(u => u.trim()).filter(u => u && /^https?:\/\//.test(u))
+    if (!urls.length) { alert('No valid URLs (must start with http:// or https://)'); return }
+    urls.forEach(url => queue.push({ id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2,4), url, status: 'pending', noteId: null, title: null, error: null }))
+    $('urls').value = ''
+    await saveQueue(); render()
+    $('conn').textContent = `${queue.length} queued`
+  }
+
+  async function saveQueue() {
+    const content = '# Ingest Queue\n\n```queue\n' + JSON.stringify(queue, null, 2) + '\n```\n\n_Managed by the Ingest Queue app._'
+    try {
+      if (queueNoteId) await ObsidianShell.saveNote(queueNoteId, content)
+      else { const c = await ObsidianShell.createNote(QUEUE_NOTE); queueNoteId = c.id; await ObsidianShell.saveNote(queueNoteId, content) }
+    } catch (e) { console.error(e) }
+  }
+
+  async function processNext() {
+    if (processing) return
+    const next = queue.find(q => q.status === 'pending')
+    if (!next) return
+    await processOne(next)
+  }
+
+  async function processAll() {
+    if (processing) return
+    while (queue.find(q => q.status === 'pending')) {
+      await processOne(queue.find(q => q.status === 'pending'))
+    }
+  }
+
+  async function processOne(item) {
+    processing = true
+    item.status = 'processing'
+    render()
+    $('conn').textContent = 'compiling…'
+    try {
+      const res = await ObsidianShell.ingestWiki({ url: item.url })
+      if (res.note) { item.status = 'completed'; item.noteId = res.note.id; item.title = res.note.title }
+      else { item.status = 'failed'; item.error = 'no note returned' }
+    } catch (e) { item.status = 'failed'; item.error = e.message }
+    processing = false
+    $('conn').textContent = `${queue.length} queued`
+    await saveQueue(); render()
+  }
+
+  async function delItem(i) {
+    queue.splice(i, 1)
+    await saveQueue(); render()
+  }
+
+  async function clearDone() {
+    queue = queue.filter(q => q.status !== 'completed' && q.status !== 'failed')
+    await saveQueue(); render()
+  }
+
+  init()
+</script>
+</body>
+</html>

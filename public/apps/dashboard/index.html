@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vault Dashboard</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
+    background: #1e1e1e; color: #dcddde; min-height: 100vh; padding: 24px;
+  }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  .logo { width: 32px; height: 32px; background: linear-gradient(135deg, #7c3aed, #a78bfa); border-radius: 8px; display: grid; place-items: center; font-size: 16px; }
+  h1 { font-size: 18px; font-weight: 600; }
+  .sub { color: #8e8e8e; font-size: 12px; }
+  .conn { margin-left: auto; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 500; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+  .stat { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; }
+  .stat .n { font-size: 26px; font-weight: 700; color: #a78bfa; line-height: 1; }
+  .stat .l { font-size: 11px; color: #8e8e8e; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 6px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; }
+  .card h2 { font-size: 11px; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+  .card h2 .badge { margin-left: auto; font-size: 10px; color: #6a6a6a; font-weight: 400; text-transform: none; }
+
+  input, textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px 10px; border-radius: 4px; font-size: 13px; font-family: inherit; outline: none; }
+  input:focus, textarea:focus { border-color: #7c3aed; }
+  textarea { font-family: monospace; resize: vertical; min-height: 50px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .row input, .row textarea { flex: 1; }
+
+  .results { max-height: 220px; overflow-y: auto; margin-top: 8px; }
+  .results::-webkit-scrollbar { width: 6px; }
+  .results::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 3px; }
+  .item { padding: 7px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  .item:hover { background: #2a2a2a; }
+  .item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .s { font-size: 10px; color: #6a6a6a; }
+  .item .icon { width: 14px; text-align: center; }
+
+  .answer { font-size: 12px; line-height: 1.6; white-space: pre-wrap; margin-top: 8px; max-height: 240px; overflow-y: auto; }
+  .answer code { background: #0d0d0d; padding: 1px 5px; border-radius: 3px; color: #e5c07b; font-size: 11px; }
+  .answer a { color: #8ab4f8; cursor: pointer; text-decoration: none; border-bottom: 1px dotted #8ab4f8; }
+  .answer a:hover { background: rgba(138,180,248,0.1); }
+  .cited { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #2a2a2a; }
+  .cited span { background: rgba(138,180,248,0.1); color: #8ab4f8; padding: 2px 8px; border-radius: 3px; font-size: 10px; cursor: pointer; }
+
+  .applist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .app { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #0d0d0d; border: 1px solid #2a2a2a; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .app:hover { border-color: #7c3aed; background: #181818; }
+  .app .ic { font-size: 16px; }
+
+  .orphans { display: flex; flex-wrap: wrap; gap: 4px; }
+  .orphan { background: rgba(229,192,123,0.1); color: #e5c07b; padding: 2px 8px; border-radius: 3px; font-size: 11px; cursor: pointer; }
+  .orphan:hover { background: rgba(229,192,123,0.2); }
+
+  .state { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8e8e8e; }
+  .state .dot { width: 8px; height: 8px; border-radius: 50%; background: #4caf50; }
+  .state .note { color: #8ab4f8; font-family: monospace; }
+
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .empty { color: #6a6a6a; font-size: 11px; font-style: italic; padding: 8px 0; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📊</div>
+    <div>
+      <h1>Vault Dashboard</h1>
+      <div class="sub">A mounted app wired to the shell via <code style="color:#a78bfa">/apps/bridge.js</code></div>
+    </div>
+    <div class="conn wait" id="conn">connecting…</div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="n" id="s-notes">–</div><div class="l">Notes</div></div>
+    <div class="stat"><div class="n" id="s-folders">–</div><div class="l">Folders</div></div>
+    <div class="stat"><div class="n" id="s-edges">–</div><div class="l">Links</div></div>
+    <div class="stat"><div class="n" id="s-orphans">–</div><div class="l">Orphans</div></div>
+  </div>
+
+  <div class="grid">
+    <!-- Search -->
+    <div class="card">
+      <h2>🔍 Search vault <span class="badge">searchNotes()</span></h2>
+      <div class="row">
+        <input id="sq" placeholder="Type to search notes…" value="wiki" oninput="doSearchDebounced()" />
+      </div>
+      <div class="results" id="searchResults"><div class="empty">Start typing…</div></div>
+    </div>
+
+    <!-- Wiki query -->
+    <div class="card">
+      <h2>✨ Ask the wiki <span class="badge">queryWiki()</span></h2>
+      <div class="row">
+        <textarea id="qq" style="min-height:36px">What is the LLM Wiki and how does it relate to Memory-Tier3?</textarea>
+      </div>
+      <button class="btn" id="qbtn" onclick="doQuery()">Ask</button>
+      <div class="answer" id="answer"></div>
+      <div class="cited" id="cited"></div>
+    </div>
+
+    <!-- App launcher -->
+    <div class="card">
+      <h2>🚀 Mounted apps <span class="badge">getApps() · openApp()</span></h2>
+      <div class="applist" id="applist"><div class="empty">loading…</div></div>
+    </div>
+
+    <!-- Audit -->
+    <div class="card">
+      <h2>🔗 Vault audit <span class="badge">auditWiki()</span></h2>
+      <button class="btn sec" onclick="doAudit()">Run audit</button>
+      <div style="margin-top:10px"><div style="font-size:11px;color:#8e8e8e;margin-bottom:4px">Orphan notes (click to open):</div><div class="orphans" id="orphans"><div class="empty">—</div></div></div>
+      <div style="margin-top:10px"><div style="font-size:11px;color:#8e8e8e;margin-bottom:4px">Suggested links:</div><div id="links" class="empty">—</div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>📡 Shell state <span class="badge">on('state')</span></h2>
+    <div class="state">
+      <span class="dot"></span>
+      <span>Active note in shell:</span>
+      <span class="note" id="activeNote">(none)</span>
+      <span style="margin-left:auto;font-size:11px;color:#6a6a6a">open a note in the shell to see this update live</span>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id)
+  const conn = $('conn')
+
+  // 1. handshake — the bridge auto-announces 'ready'; we just wait for it
+  ObsidianShell.on('state', (d) => {
+    if (d.activeNoteId) $('activeNote').textContent = d.activeNoteId
+    else $('activeNote').textContent = '(none — shell on an app/empty tab)'
+  })
+
+  async function init() {
+    conn.className = 'conn wait'; conn.textContent = 'connecting…'
+    try {
+      // 2. getVaultStats() — top-level numbers
+      const s = await ObsidianShell.getVaultStats()
+      $('s-notes').textContent = s.noteCount
+      $('s-folders').textContent = s.folderCount
+      $('s-edges').textContent = s.edgeCount
+      conn.className = 'conn ok'; conn.textContent = 'bridge connected'
+
+      // kick off search + audit + apps in parallel
+      doSearch()
+      doAudit()
+      loadApps()
+    } catch (e) {
+      conn.className = 'conn wait'; conn.textContent = 'error: ' + e.message
+    }
+  }
+
+  // 3. searchNotes() with debounce
+  let searchTimer
+  function doSearchDebounced() { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 200) }
+  async function doSearch() {
+    const q = $('sq').value.trim()
+    const box = $('searchResults')
+    if (!q) { box.innerHTML = '<div class="empty">Type to search…</div>'; return }
+    box.innerHTML = '<div class="empty"><span class="spin"></span> searching…</div>'
+    try {
+      const results = await ObsidianShell.searchNotes(q)
+      if (!results.length) { box.innerHTML = '<div class="empty">No results</div>'; return }
+      box.innerHTML = results.map(r => `
+        <div class="item" onclick="openByTitle('${r.title.replace(/'/g, "\\'")}')">
+          <span class="icon">📄</span>
+          <span class="t">${r.title}</span>
+          ${r.snippet ? `<span class="s">${r.snippet.slice(0,40)}…</span>` : ''}
+        </div>`).join('')
+    } catch (e) { box.innerHTML = '<div class="empty">error: ' + e.message + '</div>' }
+  }
+
+  // 4. openNote() — hand off to the shell
+  async function openByTitle(title) {
+    try { await ObsidianShell.openNote(title) } catch (e) { alert(e.message) }
+  }
+
+  // 5. queryWiki() — ask the LLM, render with clickable [[wiki links]]
+  async function doQuery() {
+    const btn = $('qbtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Answering…'
+    $('answer').innerHTML = '<span class="spin"></span>'
+    $('cited').innerHTML = ''
+    try {
+      const res = await ObsidianShell.queryWiki($('qq').value)
+      // render markdown-lite + make [[links]] clickable
+      $('answer').innerHTML = renderMd(res.answer)
+      // clickable cited links
+      $('cited').innerHTML = (res.cited || []).map(c => `<span onclick="openByTitle('${c.replace(/'/g,"\\'")}')">${c}</span>`).join('')
+      // also make [[...]] spans clickable
+      document.querySelectorAll('.answer a.wlink').forEach(a => {
+        a.addEventListener('click', () => openByTitle(a.dataset.target))
+      })
+    } catch (e) { $('answer').textContent = 'ERROR: ' + e.message }
+    btn.disabled = false; btn.textContent = 'Ask'
+  }
+
+  function renderMd(s) {
+    return (s || '')
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/```([\s\S]*?)```/g, '<pre style="background:#0d0d0d;padding:8px;border-radius:4px;overflow-x:auto;font-size:11px"><code>$1</code></pre>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\[\[([^\]]+)\]\]/g, '<a class="wlink" data-target="$1">[[$1]]</a>')
+      .replace(/^### (.+)$/gm, '<b style="font-size:12px">$1</b>')
+      .replace(/^## (.+)$/gm, '<b style="font-size:13px;display:block;margin-top:6px">$1</b>')
+      .replace(/^# (.+)$/gm, '<b style="font-size:15px;display:block;margin-bottom:4px">$1</b>')
+  }
+
+  // 6. getApps() + openApp() — list mounted apps and launch them
+  async function loadApps() {
+    try {
+      const apps = await ObsidianShell.getApps()
+      const list = $('applist')
+      if (!apps.length) { list.innerHTML = '<div class="empty">no apps registered</div>'; return }
+      list.innerHTML = apps.map(a => `
+        <div class="app" onclick="launchApp('${a.name.replace(/'/g,"\\'")}')">
+          <span class="ic">${a.icon || '📦'}</span>
+          <span>${a.name}</span>
+        </div>`).join('')
+    } catch (e) { $('applist').innerHTML = '<div class="empty">error</div>' }
+  }
+  async function launchApp(name) {
+    try { await ObsidianShell.openApp(name) } catch (e) { alert(e.message) }
+  }
+
+  // 7. auditWiki() — orphans + suggested links
+  async function doAudit() {
+    const o = $('orphans'), l = $('links')
+    o.innerHTML = '<span class="spin"></span>'; l.innerHTML = '<span class="spin"></span>'
+    try {
+      const r = await ObsidianShell.auditWiki()
+      const orphanList = r.orphans || []
+      o.innerHTML = orphanList.length
+        ? orphanList.map(n => `<span class="orphan" onclick="openByTitle('${n.replace(/'/g,"\\'")}')">${n}</span>`).join('')
+        : '<span class="empty">no orphans — every note is linked</span>'
+      $('s-orphans').textContent = orphanList.length
+      const sugg = r.suggestions || []
+      l.innerHTML = sugg.length
+        ? sugg.map(s => `<div style="font-size:11px;padding:3px 0"><span style="color:#8ab4f8;cursor:pointer" onclick="openByTitle('${s.a.replace(/'/g,"\\'")}')">${s.a}</span> ↔ <span style="color:#8ab4f8;cursor:pointer" onclick="openByTitle('${s.b.replace(/'/g,"\\'")}')">${s.b}</span> <span style="color:#6a6a6a">(${s.reason})</span></div>`).join('')
+        : '<span class="empty">no suggestions</span>'
+    } catch (e) { o.innerHTML = '<span class="empty">error</span>' }
+  }
+
+  // enter key triggers query
+  $('qq').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) doQuery() })
+
+  init()
+</script>
+</body>
+</html>

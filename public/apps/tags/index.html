@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tag Manager</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#e5c07b,#f5d68a); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .layout { flex: 1; display: grid; grid-template-columns: 280px 1fr; min-height: 0; }
+  .tags-panel { border-right: 1px solid #2a2a2a; background: #181818; overflow-y: auto; }
+  .tags-panel h3 { font-size: 10px; text-transform: uppercase; color: #a78bfa; padding: 12px 14px 6px; letter-spacing: 0.5px; }
+  .tags-panel .count { font-size: 10px; color: #6a6a6a; padding: 0 14px 8px; }
+  .tag-item { padding: 7px 14px; cursor: pointer; font-size: 12px; border-bottom: 1px solid #1a1a1a; display: flex; align-items: center; gap: 6px; }
+  .tag-item:hover { background: #1e1e1e; }
+  .tag-item.active { background: rgba(229,192,123,0.1); border-left: 2px solid #e5c07b; }
+  .tag-item .t { color: #e5c07b; font-weight: 500; }
+  .tag-item .c { margin-left: auto; background: #2a2a2a; color: #8e8e8e; padding: 1px 7px; border-radius: 10px; font-size: 10px; }
+  .main { overflow-y: auto; padding: 20px; }
+  .empty { text-align: center; color: #4a4a4a; padding: 60px 20px; font-style: italic; font-size: 13px; }
+  .tag-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .tag-header .name { font-size: 20px; color: #e5c07b; font-weight: 700; }
+  .tag-header .n { font-size: 12px; color: #8e8e8e; }
+  .rename-panel { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+  .rename-panel label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; display: block; margin-bottom: 4px; }
+  .rename-panel .row { display: flex; gap: 8px; align-items: center; }
+  .rename-panel input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; }
+  .rename-panel input:focus { border-color: #e5c07b; }
+  .btn { background: #e5c07b; color: #1a1a1a; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn:hover { background: #f5d68a; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .notes { display: flex; flex-direction: column; gap: 4px; }
+  .nitem { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; font-size: 12px; cursor: pointer; }
+  .nitem:hover { border-color: #e5c07b; background: #1e1e1e; }
+  .nitem .ic { font-size: 11px; }
+  .nitem .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8ab4f8; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #e5c07b; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🏷️</div>
+    <div>
+      <h1>Tag Manager</h1>
+      <div class="sub">Browse tags · rename across the whole vault · click to see notes</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="layout">
+    <div class="tags-panel">
+      <h3>Tags</h3>
+      <div class="count" id="count">loading…</div>
+      <div id="list"></div>
+    </div>
+    <div class="main" id="main">
+      <div class="empty">Select a tag on the left to browse its notes or rename it.</div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let tagMap = {} // tag -> [{id, title}]
+  let tagFreq = {}
+  let current = null
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      // fetch content in batches to extract tags
+      for (let i = 0; i < notes.length; i += 8) {
+        const batch = notes.slice(i, i + 8)
+        const got = await Promise.all(batch.map(n => ObsidianShell.getNote(n.id).catch(() => null)))
+        got.forEach(n => {
+          if (!n) return
+          const body = n.body || n.content || ''
+          const re = /(^|\s)#([a-zA-Z][\w/-]*)/g
+          let m
+          const seen = new Set()
+          while ((m = re.exec(body)) !== null) {
+            const tag = '#' + m[2]
+            if (!seen.has(tag)) { seen.add(tag); tagFreq[tag] = (tagFreq[tag] || 0) + 1; (tagMap[tag] = tagMap[tag] || []).push({ id: n.id, title: n.title }) }
+          }
+        })
+      }
+      const sorted = Object.entries(tagFreq).sort((a, b) => b[1] - a[1])
+      $('count').textContent = `${sorted.length} tags across ${notes.length} notes`
+      $('conn').className = 'conn ok'; $('conn').textContent = 'ready'
+      $('list').innerHTML = sorted.length ? sorted.map(([t, c]) => `<div class="tag-item ${current === t ? 'active' : ''}" onclick="selectTag('${t.replace(/'/g,"\\'")}')"><span class="t">${t}</span><span class="c">${c}</span></div>`).join('') : '<div class="empty" style="padding:20px">no tags found</div>'
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error' }
+  }
+
+  function selectTag(tag) {
+    current = tag
+    document.querySelectorAll('.tag-item').forEach(el => el.classList.toggle('active', el.querySelector('.t').textContent === tag))
+    const notes = tagMap[tag] || []
+    $('main').innerHTML = `
+      <div class="tag-header"><span class="name">${tag}</span><span class="n">${notes.length} note${notes.length !== 1 ? 's' : ''}</span></div>
+      <div class="rename-panel">
+        <label>Rename tag across the vault (find & replace #${tag.slice(1)})</label>
+        <div class="row">
+          <input id="newname" value="${tag.slice(1)}" />
+          <button class="btn" id="rbtn" onclick="renameTag()">Rename in ${notes.length} notes</button>
+        </div>
+      </div>
+      <div class="notes">
+        ${notes.map(n => `<div class="nitem" onclick="ObsidianShell.openNote('${n.title.replace(/'/g,"\\'")}')"><span class="ic">📄</span><span class="t">${n.title}</span></div>`).join('')}
+      </div>`
+  }
+
+  async function renameTag() {
+    const old = current
+    const newName = $('newname').value.trim().replace(/^#/, '')
+    if (!newName || '#' + newName === old) return
+    const btn = $('rbtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Renaming…'
+    const notes = tagMap[old] || []
+    let done = 0
+    // regex: replace #oldtag (word-boundary aware) with #newName
+    const re = new RegExp('#' + old.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'g')
+    for (const n of notes) {
+      try {
+        const full = await ObsidianShell.getNote(n.id)
+        const content = (full.content || '').replace(re, '#' + newName)
+        if (content !== full.content) { await ObsidianShell.saveNote(n.id, content); done++ }
+      } catch (e) { console.error(e) }
+    }
+    btn.disabled = false
+    // rebuild tag map
+    tagFreq = {}; tagMap = {}
+    await init()
+    selectTag('#' + newName)
+  }
+
+  init()
+</script>
+</body>
+</html>

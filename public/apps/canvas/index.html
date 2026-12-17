@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Live Canvas</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #131313; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .peers { font-size: 10px; color: #8e8e8e; margin-right: 8px; }
+  .peers .you { color: #4caf50; }
+  .btn { background: #2a2a2a; color: #dcddde; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #3a3a3a; }
+  .btn.primary { background: #7c3aed; color: white; }
+  .btn.primary:hover { background: #6d28d9; }
+  .canvas-wrap { flex: 1; position: relative; background: #1a1a1a; background-image: radial-gradient(circle, #2a2a2a 1px, transparent 1px); background-size: 24px 24px; overflow: hidden; }
+  .sticky { position: absolute; min-width: 120px; min-height: 80px; padding: 10px; border-radius: 6px; font-size: 12px; cursor: move; box-shadow: 0 2px 8px rgba(0,0,0,0.4); user-select: none; word-break: break-word; }
+  .sticky.mine { border: 2px solid #7c3aed; }
+  .sticky.remote { border: 2px solid transparent; }
+  .sticky .del { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.3); border: none; color: rgba(0,0,0,0.5); cursor: pointer; font-size: 12px; width: 16px; height: 16px; border-radius: 50%; line-height: 1; opacity: 0; }
+  .sticky:hover .del { opacity: 1; }
+  .sticky textarea { width: 100%; min-height: 40px; background: transparent; border: none; color: #1a1a1a; font-size: 12px; font-family: inherit; resize: none; outline: none; }
+  .sidebar { position: absolute; left: 12px; top: 12px; background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 10px; font-size: 11px; color: #8e8e8e; width: 200px; }
+  .sidebar h3 { font-size: 10px; text-transform: uppercase; color: #a78bfa; margin-bottom: 6px; letter-spacing: 0.5px; }
+  .sidebar .stat { display: flex; justify-content: space-between; padding: 2px 0; }
+  .swatches { display: flex; gap: 4px; margin-top: 6px; }
+  .sw { width: 18px; height: 18px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
+  .sw.active { border-color: #dcddde; }
+  .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🎨</div>
+    <div>
+      <h1>Live Canvas</h1>
+      <div class="sub">Shared sticky notes synced to a vault note · open in 2 tabs to see real-time updates</div>
+    </div>
+    <div class="tools">
+      <span class="peers">stickies: <span id="count">0</span></span>
+      <div class="conn wait" id="conn">connecting…</div>
+      <button class="btn primary" onclick="addSticky()">+ Sticky</button>
+      <button class="btn" onclick="clearAll()">Clear</button>
+    </div>
+  </header>
+
+  <div class="canvas-wrap" id="canvas">
+    <div class="sidebar">
+      <h3>How it works</h3>
+      <div class="stat"><span>Storage</span><span>vault note</span></div>
+      <div class="stat"><span>Sync</span><span>poll 2s</span></div>
+      <div class="stat"><span>My color</span><span id="mycol">—</span></div>
+      <div class="swatches" id="swatches"></div>
+      <p style="margin-top:8px;font-size:10px;line-height:1.5">Each sticky is JSON in the "Shared Canvas" note. Open this app in a second tab — changes propagate within 2 seconds.</p>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const CANVAS_NOTE_TITLE = 'Shared Canvas'
+  const COLORS = ['#fde68a', '#fca5a5', '#a7f3d0', '#bfdbfe', '#fbcfe8', '#ddd6fe']
+  const MY_ID = 'p' + Math.random().toString(36).slice(2, 7)
+  const MY_COLOR = COLORS[Math.floor(Math.random() * COLORS.length)]
+  let canvasNoteId = null
+  let stickies = [] // {id, x, y, text, color, by}
+  let lastSaved = ''
+  let pollTimer = null
+  let saveTimer = null
+  let dragging = null
+
+  document.getElementById('mycol').textContent = MY_COLOR
+  document.getElementById('mycol').style.color = MY_COLOR
+
+  // color picker for new stickies
+  let newColor = COLORS[0]
+  const swEl = document.getElementById('swatches')
+  COLORS.forEach(c => {
+    const s = document.createElement('div')
+    s.className = 'sw' + (c === newColor ? ' active' : '')
+    s.style.background = c
+    s.onclick = () => { newColor = c; swEl.querySelectorAll('.sw').forEach(x => x.classList.toggle('active', x.style.background === c)) }
+    swEl.appendChild(s)
+  })
+
+  function render() {
+    const cv = document.getElementById('canvas')
+    // remove existing stickies (keep sidebar)
+    cv.querySelectorAll('.sticky').forEach(el => el.remove())
+    stickies.forEach(st => {
+      const el = document.createElement('div')
+      el.className = 'sticky ' + (st.by === MY_ID ? 'mine' : 'remote')
+      el.style.left = st.x + 'px'
+      el.style.top = st.y + 'px'
+      el.style.background = st.color
+      el.dataset.id = st.id
+      el.innerHTML = `<button class="del" onclick="delSticky('${st.id}',event)">×</button>`
+      const ta = document.createElement('textarea')
+      ta.value = st.text
+      ta.placeholder = 'type…'
+      ta.addEventListener('input', () => { st.text = ta.value; scheduleSave() })
+      el.appendChild(ta)
+      el.addEventListener('mousedown', e => startDrag(e, st, el))
+      cv.appendChild(el)
+    })
+    document.getElementById('count').textContent = stickies.length
+  }
+
+  function startDrag(e, st, el) {
+    if (e.target.tagName === 'TEXTAREA' || e.target.classList.contains('del')) return
+    e.preventDefault()
+    dragging = { st, el, ox: e.clientX - st.x, oy: e.clientY - st.y }
+    el.style.zIndex = 100
+  }
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return
+    dragging.st.x = Math.max(0, e.clientX - dragging.ox)
+    dragging.st.y = Math.max(0, e.clientY - dragging.oy)
+    dragging.el.style.left = dragging.st.x + 'px'
+    dragging.el.style.top = dragging.st.y + 'px'
+  })
+  document.addEventListener('mouseup', () => { if (dragging) { dragging.el.style.zIndex = 1; dragging = null; scheduleSave() } })
+
+  function addSticky() {
+    const cv = document.getElementById('canvas')
+    const r = cv.getBoundingClientRect()
+    const st = {
+      id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4),
+      x: 240 + Math.random() * Math.max(100, r.width - 400),
+      y: 60 + Math.random() * Math.max(60, r.height - 200),
+      text: '',
+      color: newColor,
+      by: MY_ID,
+    }
+    stickies.push(st)
+    render(); scheduleSave()
+  }
+
+  function delSticky(id, e) {
+    e.stopPropagation()
+    stickies = stickies.filter(s => s.id !== id)
+    render(); scheduleSave()
+  }
+
+  function clearAll() {
+    if (!confirm('Clear all stickies?')) return
+    stickies = []; render(); scheduleSave()
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(save, 600)
+  }
+
+  async function save() {
+    if (!canvasNoteId) return
+    const content = '# Shared Canvas\n\n```canvas\n' + JSON.stringify({ stickies, ts: Date.now() }, null, 2) + '\n```\n'
+    if (content === lastSaved) return
+    lastSaved = content
+    try { await ObsidianShell.saveNote(canvasNoteId, content) } catch (e) { console.error(e) }
+  }
+
+  async function poll() {
+    if (!canvasNoteId) return
+    try {
+      const note = await ObsidianShell.getNote(canvasNoteId)
+      const m = (note.content || '').match(/```canvas\n([\s\S]*?)\n```/)
+      if (!m) return
+      const data = JSON.parse(m[1])
+      // merge: take remote stickies I don't have + update positions of remote stickies
+      const remote = data.stickies || []
+      const mine = stickies.filter(s => s.by === MY_ID)
+      // keep my stickies (with my latest edits), take all remote stickies from the polled state
+      const remoteOnes = remote.filter(r => r.by !== MY_ID)
+      // for stickies that are mine but also in remote (my own saves), keep my local version
+      const merged = [...mine]
+      remoteOnes.forEach(r => {
+        const localIdx = merged.findIndex(m => m.id === r.id)
+        if (localIdx >= 0) {
+          // update if remote is newer (we don't track ts per sticky; just take remote for remote-owned)
+          merged[localIdx] = r
+        } else {
+          merged.push(r)
+        }
+      })
+      stickies = merged
+      render()
+    } catch (e) { /* ignore poll errors */ }
+  }
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const existing = notes.find(n => n.title === CANVAS_NOTE_TITLE)
+      if (existing) {
+        canvasNoteId = existing.id
+        const note = await ObsidianShell.getNote(existing.id)
+        const m = (note.content || '').match(/```canvas\n([\s\S]*?)\n```/)
+        if (m) { try { stickies = JSON.parse(m[1]).stickies || [] } catch (e) {} }
+      } else {
+        const created = await ObsidianShell.createNote(CANVAS_NOTE_TITLE)
+        canvasNoteId = created.id
+        stickies = [
+          { id: 'welcome', x: 280, y: 80, text: 'Welcome! Drag me, edit me, add more with + Sticky.', color: '#fde68a', by: 'seed' },
+          { id: 'tip', x: 280, y: 200, text: 'Open this app in a second tab — your stickies sync within 2s.', color: '#bfdbfe', by: 'seed' },
+        ]
+        await save()
+      }
+      document.getElementById('conn').className = 'conn ok'
+      document.getElementById('conn').textContent = 'live (sync 2s)'
+      render()
+      pollTimer = setInterval(poll, 2000)
+    } catch (e) {
+      document.getElementById('conn').className = 'conn wait'
+      document.getElementById('conn').textContent = 'error: ' + e.message
+    }
+  }
+
+  init()
+</script>
+</body>
+</html>

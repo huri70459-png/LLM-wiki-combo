@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kanban</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; font-weight: 500; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .board { display: flex; gap: 12px; padding: 12px; overflow-x: auto; flex: 1; }
+  .col { flex: 1; min-width: 240px; max-width: 320px; background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 8px; display: flex; flex-direction: column; }
+  .col-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #2a2a2a; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+  .col-head .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .col-head .count { margin-left: auto; background: #2a2a2a; color: #8e8e8e; padding: 1px 7px; border-radius: 10px; font-size: 10px; }
+  .col-head .add { background: none; border: none; color: #8e8e8e; cursor: pointer; font-size: 16px; padding: 0 4px; border-radius: 4px; }
+  .col-head .add:hover { background: #2a2a2a; color: #dcddde; }
+  .col-body { padding: 8px; flex: 1; overflow-y: auto; min-height: 60px; }
+  .col-body.drag-over { background: rgba(124,58,237,0.1); }
+  .card { background: #252525; border: 1px solid #333; border-radius: 6px; padding: 10px; margin-bottom: 6px; cursor: grab; font-size: 12px; transition: border 0.1s; }
+  .card:hover { border-color: #7c3aed; }
+  .card.dragging { opacity: 0.4; cursor: grabbing; }
+  .card .t { font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+  .card .b { color: #8e8e8e; font-size: 11px; line-height: 1.4; }
+  .card .meta { display: flex; gap: 6px; margin-top: 6px; font-size: 10px; color: #6a6a6a; }
+  .card .del { margin-left: auto; color: #6a6a6a; cursor: pointer; opacity: 0; }
+  .card:hover .del { opacity: 1; }
+  .card .del:hover { color: #e05555; }
+  .empty { color: #4a4a4a; font-size: 11px; text-align: center; padding: 16px 0; font-style: italic; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; place-items: center; z-index: 50; }
+  .modal-bg.show { display: grid; }
+  .modal { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 18px; width: 360px; }
+  .modal h3 { font-size: 13px; margin-bottom: 10px; color: #a78bfa; }
+  .modal input, .modal textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px; border-radius: 4px; font-size: 12px; font-family: inherit; margin-bottom: 8px; }
+  .modal textarea { min-height: 50px; resize: vertical; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #6d28d9; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📋</div>
+    <div>
+      <h1>Kanban</h1>
+      <div class="sub">Board synced to a vault note via the shell bridge</div>
+    </div>
+    <div class="conn wait" id="conn">connecting…</div>
+  </header>
+
+  <div class="board" id="board"></div>
+
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h3 id="m-title">New card</h3>
+      <input id="m-name" placeholder="Card title" />
+      <textarea id="m-body" placeholder="Card body (optional)"></textarea>
+      <div class="actions">
+        <button class="btn sec" onclick="closeModal()">Cancel</button>
+        <button class="btn" onclick="saveCard()">Save</button>
+      </div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const COLS = [
+    { id: 'todo', title: 'To Do', color: '#8e8e8e' },
+    { id: 'doing', title: 'In Progress', color: '#e5c07b' },
+    { id: 'done', title: 'Done', color: '#4caf50' },
+  ]
+  const BOARD_NOTE_TITLE = 'Kanban Board'
+  let board = { columns: COLS.map(c => ({ ...c, cards: [] })) }
+  let boardNoteId = null
+  let editing = null // { colId, cardId | null }
+  let saveTimer = null
+
+  function render() {
+    const el = document.getElementById('board')
+    el.innerHTML = ''
+    board.columns.forEach(col => {
+      const c = document.createElement('div')
+      c.className = 'col'
+      c.innerHTML = `
+        <div class="col-head">
+          <span class="dot" style="background:${col.color}"></span>
+          <span>${col.title}</span>
+          <span class="count">${col.cards.length}</span>
+          <button class="add" onclick="newCard('${col.id}')">+</button>
+        </div>
+        <div class="col-body" data-col="${col.id}"></div>`
+      const body = c.querySelector('.col-body')
+      if (col.cards.length === 0) body.innerHTML = '<div class="empty">drop cards here</div>'
+      col.cards.forEach(card => {
+        const cd = document.createElement('div')
+        cd.className = 'card'
+        cd.draggable = true
+        cd.dataset.col = col.id
+        cd.dataset.card = card.id
+        cd.innerHTML = `
+          <div class="t">${esc(card.title)}</div>
+          ${card.body ? `<div class="b">${esc(card.body)}</div>` : ''}
+          <div class="meta">
+            <span>📄 note</span>
+            <span class="del" onclick="delCard('${col.id}','${card.id}',event)">✕</span>
+          </div>`
+        cd.addEventListener('click', (e) => { if (!e.target.classList.contains('del')) openCardNote(card) })
+        cd.addEventListener('dragstart', (e) => { cd.classList.add('dragging'); e.dataTransfer.setData('text', JSON.stringify({ from: col.id, card: card.id })) })
+        cd.addEventListener('dragend', () => cd.classList.remove('dragging'))
+        body.appendChild(cd)
+      })
+      body.addEventListener('dragover', (e) => { e.preventDefault(); body.classList.add('drag-over') })
+      body.addEventListener('dragleave', () => body.classList.remove('drag-over'))
+      body.addEventListener('drop', (e) => {
+        e.preventDefault(); body.classList.remove('drag-over')
+        const data = JSON.parse(e.dataTransfer.getData('text'))
+        moveCard(data.from, col.id, data.card)
+      })
+      el.appendChild(c)
+    })
+  }
+
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+  function moveCard(fromId, toId, cardId) {
+    if (fromId === toId) return
+    const from = board.columns.find(c => c.id === fromId)
+    const to = board.columns.find(c => c.id === toId)
+    const idx = from.cards.findIndex(c => c.id === cardId)
+    if (idx < 0) return
+    const [card] = from.cards.splice(idx, 1)
+    to.cards.push(card)
+    render(); scheduleSave()
+  }
+
+  function delCard(colId, cardId, e) {
+    e.stopPropagation()
+    const col = board.columns.find(c => c.id === colId)
+    col.cards = col.cards.filter(c => c.id !== cardId)
+    render(); scheduleSave()
+  }
+
+  async function openCardNote(card) {
+    // open a note with the card's title (creates if missing)
+    try { await ObsidianShell.openNote(card.title) } catch (e) { /* ignore */ }
+  }
+
+  function newCard(colId) { editing = { colId, cardId: null }; document.getElementById('m-title').textContent = 'New card'; document.getElementById('m-name').value = ''; document.getElementById('m-body').value = ''; document.getElementById('modal').classList.add('show'); document.getElementById('m-name').focus() }
+  function closeModal() { document.getElementById('modal').classList.remove('show'); editing = null }
+  function saveCard() {
+    if (!editing) return
+    const title = document.getElementById('m-name').value.trim()
+    const body = document.getElementById('m-body').value.trim()
+    if (!title) return
+    const col = board.columns.find(c => c.id === editing.colId)
+    if (editing.cardId) {
+      const card = col.cards.find(c => c.id === editing.cardId)
+      card.title = title; card.body = body
+    } else {
+      col.cards.push({ id: 'c' + Date.now().toString(36), title, body })
+    }
+    closeModal(); render(); scheduleSave()
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(async () => {
+      try {
+        // save the whole board as one note's content
+        const content = '# Kanban Board\n\n```kanban\n' + JSON.stringify(board, null, 2) + '\n```\n\n_Edited in the Kanban app._'
+        await ObsidianShell.saveNote(boardNoteId, content)
+      } catch (e) { console.error('save failed', e) }
+    }, 500)
+  }
+
+  async function init() {
+    try {
+      // find or create the board note
+      const notes = await ObsidianShell.listNotes()
+      const existing = notes.find(n => n.title === BOARD_NOTE_TITLE)
+      if (existing) {
+        boardNoteId = existing.id
+        const note = await ObsidianShell.getNote(existing.id)
+        // parse the kanban JSON from the content
+        const m = (note.content || '').match(/```kanban\n([\s\S]*?)\n```/)
+        if (m) { try { board = JSON.parse(m[1]) } catch (e) { /* keep defaults */ } }
+      } else {
+        const created = await ObsidianShell.createNote(BOARD_NOTE_TITLE)
+        boardNoteId = created.id
+        // seed with some demo cards
+        board.columns[0].cards.push({ id: 'demo1', title: 'Read the LLM-Wiki note', body: 'Start with the Karpathy method' })
+        board.columns[0].cards.push({ id: 'demo2', title: 'Ingest a source URL', body: 'Try the Wiki panel' })
+        await ObsidianShell.saveNote(boardNoteId, '# Kanban Board\n\n```kanban\n' + JSON.stringify(board, null, 2) + '\n```')
+      }
+      document.getElementById('conn').className = 'conn ok'
+      document.getElementById('conn').textContent = 'synced'
+      render()
+    } catch (e) {
+      document.getElementById('conn').className = 'conn wait'
+      document.getElementById('conn').textContent = 'error: ' + e.message
+    }
+  }
+
+  init()
+</script>
+</body>
+</html>

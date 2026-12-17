@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Read Aloud</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#56b6c2,#7c3aed); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 720px; margin: 0 auto; width: 100%; }
+  .panel { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+  .panel h2 { font-size: 11px; color: #56b6c2; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
+  .note-pick { display: flex; gap: 8px; margin-bottom: 10px; }
+  .note-pick select { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; }
+  .note-pick button { background: #2a2a2a; color: #dcddde; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .note-pick button:hover { background: #3a3a3a; }
+  textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 10px; border-radius: 4px; font-size: 13px; min-height: 140px; resize: vertical; font-family: inherit; outline: none; line-height: 1.5; }
+  textarea:focus { border-color: #56b6c2; }
+  .controls { display: flex; gap: 12px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  .ctrl { display: flex; flex-direction: column; gap: 3px; }
+  .ctrl label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; }
+  .ctrl select, .ctrl input { background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 5px 8px; border-radius: 4px; font-size: 12px; outline: none; }
+  .ctrl input[type=range] { width: 100px; accent-color: #56b6c2; }
+  .speed-val { font-size: 11px; color: #56b6c2; }
+  .btn { background: #56b6c2; color: #0d0d0d; border: none; padding: 8px 20px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6fc7d3; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .audio-out { margin-top: 14px; }
+  .audio-out audio { width: 100%; height: 36px; }
+  .audio-out .actions { display: flex; gap: 8px; margin-top: 8px; }
+  .status { font-size: 11px; color: #8e8e8e; margin-top: 8px; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #3a3a3a; border-top-color: #56b6c2; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .word-count { font-size: 10px; color: #6a6a6a; margin-top: 4px; text-align: right; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🔊</div>
+    <div>
+      <h1>Read Aloud</h1>
+      <div class="sub">Text-to-speech for your notes — pick a note, choose voice & speed, listen</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="panel">
+      <h2>1. Pick a note or paste text</h2>
+      <div class="note-pick">
+        <select id="noteSel"><option value="">— select a note to load its text —</option></select>
+        <button onclick="loadNote()">Load</button>
+      </div>
+      <textarea id="text" placeholder="Text to speak will appear here. You can also type/paste your own."></textarea>
+      <div class="word-count"><span id="wc">0</span> words · ~<span id="dur">0</span>s</div>
+    </div>
+
+    <div class="panel">
+      <h2>2. Voice settings</h2>
+      <div class="controls">
+        <div class="ctrl"><label>Voice</label><select id="voice"><option value="tongtong">tongtong</option><option value="male">male</option><option value="female">female</option></select></div>
+        <div class="ctrl"><label>Speed <span class="speed-val" id="sv">1.0×</span></label><input type="range" id="speed" min="0.5" max="2" step="0.1" value="1" /></div>
+        <div class="ctrl"><label>Format</label><select id="format"><option value="wav">WAV</option><option value="mp3">MP3</option></select></div>
+        <button class="btn" id="speakBtn" onclick="speak()">🔊 Speak</button>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="audio-out" id="audioOut" style="display:none">
+        <audio id="audio" controls></audio>
+        <div class="actions">
+          <button class="btn sec" onclick="download()">Download audio</button>
+          <button class="btn sec" onclick="saveToNote()">Attach to note</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let currentAudio = null // {base64, format}
+  let currentNoteId = null
+
+  async function loadNotes() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const sel = $('noteSel')
+      notes.forEach(n => { const o = document.createElement('option'); o.value = n.id; o.textContent = n.title; sel.appendChild(o) })
+    } catch (e) {}
+  }
+
+  async function loadNote() {
+    const id = $('noteSel').value
+    if (!id) return
+    currentNoteId = id
+    try {
+      const note = await ObsidianShell.getNote(id)
+      $('text').value = (note.body || note.content || '').slice(0, 3000)
+      updateCount()
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function updateCount() {
+    const words = $('text').value.trim().split(/\s+/).filter(Boolean).length
+    $('wc').textContent = words
+    $('dur').textContent = Math.ceil(words / 2.5 / ($('speed').value || 1))
+  }
+
+  $('text').addEventListener('input', updateCount)
+  $('speed').addEventListener('input', e => { $('sv').textContent = (+e.target.value).toFixed(1) + '×' })
+
+  async function speak() {
+    const text = $('text').value.trim()
+    if (!text) { toast('enter some text first'); return }
+    const btn = $('speakBtn'); btn.disabled = true
+    $('status').innerHTML = '<span class="spin"></span> Synthesising speech…'
+    $('audioOut').style.display = 'none'
+    try {
+      const res = await ObsidianShell.speak(text, $('voice').value, parseFloat($('speed').value), $('format').value)
+      currentAudio = res
+      const mime = res.format === 'mp3' ? 'audio/mpeg' : 'audio/wav'
+      $('audio').src = `data:${mime};base64,${res.base64}`
+      $('audioOut').style.display = 'block'
+      $('status').textContent = 'Ready — press play ▶'
+      $('audio').play().catch(() => {})
+    } catch (e) { $('status').textContent = 'error: ' + e.message; toast('TTS failed') }
+    btn.disabled = false
+  }
+
+  function download() {
+    if (!currentAudio) return
+    const a = document.createElement('a')
+    const mime = currentAudio.format === 'mp3' ? 'audio/mpeg' : 'audio/wav'
+    a.href = `data:${mime};base64,${currentAudio.base64}`
+    a.download = `tts-${Date.now()}.${currentAudio.format}`
+    a.click()
+  }
+
+  async function saveToNote() {
+    if (!currentAudio) return
+    if (!currentNoteId) { toast('load a note first'); return }
+    try {
+      const note = await ObsidianShell.getNote(currentNoteId)
+      const mime = currentAudio.format === 'mp3' ? 'audio/mpeg' : 'audio/wav'
+      const content = (note.content || '') + `\n\n![audio](${`data:${mime};base64,${currentAudio.base64}`})\n\n_Audio narration generated by the Read Aloud app._\n`
+      await ObsidianShell.saveNote(currentNoteId, content)
+      await ObsidianShell.openNote(note.title)
+      toast('audio attached to ' + note.title + ' ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000) }
+  loadNotes(); updateCount()
+</script>
+</body>
+</html>

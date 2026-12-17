@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Flashcards</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .nav { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .conn { padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .btn { background: #2a2a2a; color: #dcddde; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #3a3a3a; }
+  .btn.primary { background: #7c3aed; color: white; }
+  .btn.primary:hover { background: #6d28d9; }
+  .body { flex: 1; overflow-y: auto; padding: 16px; }
+  .stats { display: flex; gap: 16px; margin-bottom: 16px; }
+  .stats .item { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 12px 18px; }
+  .stats .item .n { font-size: 22px; font-weight: 700; color: #a78bfa; }
+  .stats .item .l { font-size: 10px; color: #8e8e8e; text-transform: uppercase; letter-spacing: 0.5px; }
+  .card-area { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .flashcard { width: 100%; max-width: 520px; min-height: 220px; background: #181818; border: 2px solid #2a2a2a; border-radius: 12px; padding: 28px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; cursor: pointer; position: relative; transition: border 0.15s; }
+  .flashcard:hover { border-color: #7c3aed; }
+  .flashcard.flipped { border-color: #4caf50; }
+  .fc-side { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: #6a6a6a; margin-bottom: 12px; }
+  .fc-text { font-size: 18px; line-height: 1.5; }
+  .fc-hint { position: absolute; bottom: 12px; font-size: 10px; color: #4a4a4a; }
+  .grades { display: flex; gap: 8px; }
+  .grade { padding: 8px 18px; border-radius: 6px; border: none; cursor: pointer; font-size: 12px; font-weight: 600; color: white; }
+  .grade.again { background: #e05555; }
+  .grade.hard { background: #e5c07b; color: #1a1a1a; }
+  .grade.good { background: #4caf50; }
+  .grade.easy { background: #56b6c2; }
+  .grade:hover { opacity: 0.85; }
+  .grade:disabled { opacity: 0.3; cursor: default; }
+  .empty { text-align: center; color: #4a4a4a; padding: 40px; font-style: italic; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; place-items: center; z-index: 50; }
+  .modal-bg.show { display: grid; }
+  .modal { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 18px; width: 440px; }
+  .modal h3 { font-size: 13px; margin-bottom: 10px; color: #a78bfa; }
+  .modal input, .modal textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 13px; font-family: inherit; margin-bottom: 8px; outline: none; }
+  .modal textarea { min-height: 60px; resize: vertical; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .deck { margin-top: 20px; }
+  .deck h3 { font-size: 11px; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .crow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; margin-bottom: 4px; font-size: 12px; }
+  .crow .due { width: 70px; font-size: 10px; color: #8e8e8e; }
+  .crow .due.now { color: #4caf50; font-weight: 600; }
+  .crow .front { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .crow .front:hover { color: #8ab4f8; }
+  .crow .del { color: #6a6a6a; cursor: pointer; opacity: 0; }
+  .crow:hover .del { opacity: 1; }
+  .crow .del:hover { color: #e05555; }
+  /* Phase 4 (§9.6): auto-deck picker */
+  .picker-list { max-height: 260px; overflow-y: auto; border: 1px solid #2a2a2a; border-radius: 4px; margin-bottom: 8px; }
+  .pick { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+  .pick:hover { background: #252525; }
+  .pick.sel { background: rgba(124,58,237,0.25); }
+  .pick .pt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .pf { font-size: 9px; color: #8e8e8e; }
+  .gen-status { font-size: 11px; color: #8ab4f8; margin-top: 6px; min-height: 14px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🃏</div>
+    <div>
+      <h1>Flashcards</h1>
+      <div class="sub">Spaced repetition (SM-2) · cards stored as vault notes</div>
+    </div>
+    <div class="nav">
+      <button class="btn" onclick="openAutoDeck()" title="Generate a deck from any note (Phase 4 generator)">Auto-deck</button>
+      <button class="btn primary" onclick="openAdd()">+ Card</button>
+      <div class="conn wait" id="conn">…</div>
+    </div>
+  </header>
+
+  <div class="body">
+    <div class="stats">
+      <div class="item"><div class="n" id="s-due">0</div><div class="l">Due now</div></div>
+      <div class="item"><div class="n" id="s-total">0</div><div class="l">Total cards</div></div>
+      <div class="item"><div class="n" id="s-new">0</div><div class="l">New</div></div>
+      <div class="item"><div class="n" id="s-learned">0</div><div class="l">Learned</div></div>
+    </div>
+
+    <div class="card-area" id="study">
+      <div class="empty">Loading deck…</div>
+    </div>
+
+    <div class="deck" id="deck" style="display:none">
+      <h3>All cards</h3>
+      <div id="deckList"></div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h3 id="m-title">New flashcard</h3>
+      <input id="m-front" placeholder="Front (question)" />
+      <textarea id="m-back" placeholder="Back (answer)"></textarea>
+      <div class="actions">
+        <button class="btn" onclick="closeModal()">Cancel</button>
+        <button class="btn primary" onclick="saveCard()">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 4 (§9.6): auto-deck mode — pick a note, the shell's deck generator
+       materializes flashcard notes (cloze + Q/A) that this app studies as-is -->
+  <div class="modal-bg" id="autodeck">
+    <div class="modal">
+      <h3>Auto-deck from a note</h3>
+      <input id="ad-search" placeholder="Filter notes…" oninput="renderAutoDeckList()" />
+      <div class="picker-list" id="ad-list"><div class="pick">Loading notes…</div></div>
+      <div class="gen-status" id="ad-status"></div>
+      <div class="actions">
+        <button class="btn" onclick="closeAutoDeck()">Close</button>
+        <button class="btn primary" id="ad-go" onclick="runAutoDeck()">Generate deck</button>
+      </div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let cards = [] // {id, title, front, back, due, interval, ease, reps, noteId}
+  let current = null
+  let flipped = false
+
+  function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
+  function parseDue(d) { if (!d) return 0; const t = new Date(d + 'T00:00:00'); return t.getTime() }
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      // fetch full notes to read frontmatter
+      const full = []
+      for (let i = 0; i < notes.length; i += 8) {
+        const batch = notes.slice(i, i + 8)
+        const got = await Promise.all(batch.map(n => ObsidianShell.getNote(n.id).catch(() => null)))
+        got.forEach(n => { if (n && n.properties && n.properties.type === 'flashcard') full.push(n) })
+      }
+      cards = full.map(n => ({
+        id: n.id,
+        title: n.title,
+        front: String(n.properties.front || n.title),
+        back: String(n.properties.back || ''),
+        due: String(n.properties.due || todayStr()),
+        interval: parseFloat(n.properties.interval || 0),
+        ease: parseFloat(n.properties.ease || 2.5),
+        reps: parseInt(n.properties.reps || 0),
+        noteId: n.id,
+      }))
+      renderStats(); renderStudy(); renderDeck()
+      $('conn').className = 'conn ok'; $('conn').textContent = `${cards.length} cards`
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error' }
+  }
+
+  function renderStats() {
+    const today = parseDue(todayStr())
+    const due = cards.filter(c => parseDue(c.due) <= today)
+    const newCards = cards.filter(c => c.reps === 0)
+    const learned = cards.filter(c => c.reps >= 3 && parseDue(c.due) > today)
+    $('s-due').textContent = due.length
+    $('s-total').textContent = cards.length
+    $('s-new').textContent = newCards.length
+    $('s-learned').textContent = learned.length
+  }
+
+  function renderStudy() {
+    const today = parseDue(todayStr())
+    const queue = cards.filter(c => parseDue(c.due) <= today)
+    if (!queue.length) {
+      $('study').innerHTML = '<div class="empty">No cards due! 🎉<br><span style="font-size:11px">Come back tomorrow or add new cards.</span></div>'
+      current = null
+      return
+    }
+    current = queue[0]
+    flipped = false
+    showCard()
+  }
+
+  function showCard() {
+    if (!current) return
+    $('study').innerHTML = `
+      <div class="flashcard" id="fc" onclick="flip()">
+        <div class="fc-side">${flipped ? 'Back (answer)' : 'Front (question)'}</div>
+        <div class="fc-text">${esc(flipped ? current.back : current.front)}</div>
+        <div class="fc-hint">${flipped ? '' : 'click to reveal answer'}</div>
+      </div>
+      ${flipped ? `
+        <div class="grades">
+          <button class="grade again" onclick="grade(0)">Again</button>
+          <button class="grade hard" onclick="grade(3)">Hard</button>
+          <button class="grade good" onclick="grade(4)">Good</button>
+          <button class="grade easy" onclick="grade(5)">Easy</button>
+        </div>` : ''}
+    `
+  }
+
+  function flip() { if (!current) return; flipped = !flipped; showCard() }
+
+  // SM-2 algorithm
+  function grade(q) {
+    if (!current) return
+    let { interval, ease, reps } = current
+    if (q < 3) { reps = 0; interval = 1 }
+    else {
+      reps += 1
+      ease = Math.max(1.3, ease + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)))
+      if (reps === 1) interval = 1
+      else if (reps === 2) interval = 6
+      else interval = Math.round(interval * ease)
+    }
+    const due = new Date(); due.setDate(due.getDate() + interval)
+    const dueStr = `${due.getFullYear()}-${String(due.getMonth()+1).padStart(2,'0')}-${String(due.getDate()).padStart(2,'0')}`
+    saveCardState(current, { interval, ease, reps, due: dueStr })
+  }
+
+  async function saveCardState(card, update) {
+    Object.assign(card, update)
+    // rebuild the note content with updated frontmatter
+    const fm = `---\ntype: flashcard\nfront: ${JSON.stringify(card.front)}\nback: ${JSON.stringify(card.back)}\ndue: ${card.due}\ninterval: ${card.interval}\nease: ${card.ease}\nreps: ${card.reps}\n---\n# ${card.front}\n\n${card.back}\n`
+    try { await ObsidianShell.saveNote(card.noteId, fm) } catch (e) { console.error(e) }
+    renderStats(); renderStudy(); renderDeck()
+  }
+
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+  function renderDeck() {
+    const today = parseDue(todayStr())
+    const sorted = [...cards].sort((a,b) => parseDue(a.due) - parseDue(b.due))
+    $('deck').style.display = sorted.length ? 'block' : 'none'
+    $('deckList').innerHTML = sorted.map(c => {
+      const isDue = parseDue(c.due) <= today
+      return `<div class="crow">
+        <span class="due ${isDue ? 'now' : ''}">${c.due}</span>
+        <span class="front" onclick="ObsidianShell.openNote('${c.title.replace(/'/g,"\\'")}')">${esc(c.front)}</span>
+        <span class="del" onclick="delCard('${c.id}',event)">×</span>
+      </div>`
+    }).join('')
+  }
+
+  async function delCard(id, e) {
+    e.stopPropagation()
+    if (!confirm('Delete this flashcard note?')) return
+    // we can't delete via bridge; just clear the frontmatter type
+    const card = cards.find(c => c.id === id)
+    if (card) {
+      await ObsidianShell.saveNote(card.noteId, `# ${card.front}\n\n${card.back}\n`)
+      cards = cards.filter(c => c.id !== id)
+      renderStats(); renderStudy(); renderDeck()
+    }
+  }
+
+  function openAdd() { $('m-title').textContent = 'New flashcard'; $('m-front').value = ''; $('m-back').value = ''; $('modal').classList.add('show'); $('m-front').focus() }
+  function closeModal() { $('modal').classList.remove('show') }
+
+  // ---- Phase 4 (§9.6): auto-deck mode -------------------------------------
+  let adNotes = []
+  let adSelected = null
+
+  async function openAutoDeck() {
+    $('autodeck').classList.add('show')
+    $('ad-search').value = ''
+    $('ad-status').textContent = ''
+    $('ad-go').disabled = false
+    adSelected = null
+    $('ad-list').innerHTML = '<div class="pick">Loading notes…</div>'
+    try {
+      const all = await ObsidianShell.listNotes()
+      adNotes = (all || []).slice().sort((a, b) => (a.title || '').localeCompare(b.title || ''))
+      renderAutoDeckList()
+    } catch (e) {
+      $('ad-list').innerHTML = '<div class="pick">Could not list notes.</div>'
+    }
+  }
+
+  function closeAutoDeck() { $('autodeck').classList.remove('show') }
+
+  function renderAutoDeckList() {
+    const q = $('ad-search').value.trim().toLowerCase()
+    const list = adNotes.filter(n => !q || (n.title || '').toLowerCase().includes(q))
+    $('ad-list').innerHTML = list.length
+      ? list.map(n => `<div class="pick ${adSelected === n.id ? 'sel' : ''}" onclick="pickAutoDeck('${n.id}', this)"><span class="pt">${esc(n.title)}</span></div>`).join('')
+      : '<div class="pick">No matching notes.</div>'
+  }
+
+  function pickAutoDeck(id, el) {
+    adSelected = id
+    document.querySelectorAll('.pick.sel').forEach(p => p.classList.remove('sel'))
+    el.classList.add('sel')
+  }
+
+  async function runAutoDeck() {
+    if (!adSelected) { $('ad-status').textContent = 'Pick a note first.'; return }
+    $('ad-go').disabled = true
+    const title = (adNotes.find(n => n.id === adSelected) || {}).title || 'the note'
+    $('ad-status').textContent = `Generating cards from “${title}” — the LLM pass takes a few seconds…`
+    try {
+      const res = await ObsidianShell.generateDeck(adSelected)
+      const n = (res.cards || []).length
+      const reused = res.cached ? ' (cached — sha256 ledger hit, no new cost)' : ''
+      $('ad-status').textContent = `${n} card${n === 1 ? '' : 's'} generated from “${title}”${reused}`
+      init() // the new flashcard notes are already this app's format
+    } catch (e) {
+      $('ad-status').textContent = e && e.message ? e.message : 'deck generation failed'
+    } finally {
+      $('ad-go').disabled = false
+    }
+  }
+  // ------------------------------------------------------------------------
+  async function saveCard() {
+    const front = $('m-front').value.trim()
+    const back = $('m-back').value.trim()
+    if (!front) return
+    try {
+      const created = await ObsidianShell.createNote('FC: ' + front.slice(0, 40))
+      const fm = `---\ntype: flashcard\nfront: ${JSON.stringify(front)}\nback: ${JSON.stringify(back)}\ndue: ${todayStr()}\ninterval: 0\nease: 2.5\nreps: 0\n---\n# ${front}\n\n${back}\n`
+      await ObsidianShell.saveNote(created.id, fm)
+      cards.push({ id: created.id, title: created.title, front, back, due: todayStr(), interval: 0, ease: 2.5, reps: 0, noteId: created.id })
+      closeModal(); renderStats(); renderStudy(); renderDeck()
+    } catch (e) { alert(e.message) }
+  }
+
+  init()
+</script>
+</body>
+</html>

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cover Art</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#a78bfa,#56b6c2); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 720px; margin: 0 auto; width: 100%; }
+  .panel { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 11px; color: #a78bfa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
+  .note-pick { display: flex; gap: 8px; margin-bottom: 12px; }
+  .note-pick select { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; }
+  .note-pick button { background: #2a2a2a; color: #dcddde; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .note-pick button:hover { background: #3a3a3a; }
+  .prompt-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .prompt-row input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px 10px; border-radius: 4px; font-size: 13px; outline: none; }
+  .prompt-row input:focus { border-color: #7c3aed; }
+  .sizes { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .size-opt { padding: 5px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; color: #8e8e8e; background: #0d0d0d; border: 1px solid #2a2a2a; }
+  .size-opt.active { background: #7c3aed; color: white; border-color: #7c3aed; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .preview { text-align: center; }
+  .preview img { max-width: 100%; max-height: 400px; border-radius: 8px; border: 1px solid #2a2a2a; }
+  .preview .ph { width: 100%; min-height: 200px; background: #0d0d0d; border: 1px dashed #2a2a2a; border-radius: 8px; display: grid; place-items: center; color: #4a4a4a; font-size: 12px; font-style: italic; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; justify-content: center; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #a78bfa; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .generating { text-align: center; padding: 40px; color: #8e8e8e; }
+  .generating .bar { width: 200px; height: 4px; background: #2a2a2a; border-radius: 2px; margin: 12px auto 0; overflow: hidden; }
+  .generating .bar-fg { height: 100%; background: linear-gradient(to right, #7c3aed, #a78bfa); animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #252525; border: 1px solid #4caf50; color: #4caf50; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🎨</div>
+    <div>
+      <h1>Cover Art</h1>
+      <div class="sub">Generate cover art for your notes with AI</div>
+    </div>
+    <div class="conn ok" id="conn">ready</div>
+  </header>
+
+  <div class="body">
+    <div class="panel">
+      <h2>1. Pick a note (optional)</h2>
+      <div class="note-pick">
+        <select id="noteSel"><option value="">— or write a custom prompt below —</option></select>
+        <button onclick="autoPrompt()">Auto-prompt from title</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>2. Describe the art you want</h2>
+      <div class="prompt-row">
+        <input id="prompt" placeholder="e.g. Minimalist abstract cover art, purple and teal, geometric, for a note about the LLM Wiki" />
+        <button class="btn" id="genBtn" onclick="generate()">Generate</button>
+      </div>
+      <div class="sizes" id="sizes">
+        <div class="size-opt active" data-size="1024x1024">Square 1024</div>
+        <div class="size-opt" data-size="1344x768">Wide 1344×768</div>
+        <div class="size-opt" data-size="768x1344">Tall 768×1344</div>
+        <div class="size-opt" data-size="1440x720">Banner 1440×720</div>
+      </div>
+    </div>
+
+    <div class="panel" id="resultPanel" style="display:none">
+      <h2>3. Preview & save</h2>
+      <div class="preview"><img id="img" /></div>
+      <div class="actions">
+        <button class="btn sec" onclick="generate()">Regenerate</button>
+        <button class="btn" onclick="saveToNote()">Save to note</button>
+        <button class="btn sec" onclick="downloadImg()">Download</button>
+      </div>
+    </div>
+
+    <div class="generating" id="generating" style="display:none">
+      <span class="spin"></span> Generating image… (10-20s)
+      <div class="bar"><div class="bar-fg"></div></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let currentSize = '1024x1024'
+  let currentBase64 = null
+  let currentNoteId = null
+
+  document.querySelectorAll('.size-opt').forEach(el => el.addEventListener('click', () => { document.querySelectorAll('.size-opt').forEach(x => x.classList.remove('active')); el.classList.add('active'); currentSize = el.dataset.size }))
+
+  async function loadNotes() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const sel = $('noteSel')
+      notes.forEach(n => { const o = document.createElement('option'); o.value = n.id; o.textContent = n.title; sel.appendChild(o) })
+      sel.addEventListener('change', () => { currentNoteId = sel.value || null; if (currentNoteId) autoPrompt() })
+    } catch (e) {}
+  }
+
+  function autoPrompt() {
+    const title = $('noteSel').selectedOptions[0]?.textContent
+    if (!title) return
+    $('prompt').value = `Cover art for a note titled "${title}". Minimalist, abstract, dark theme with purple accents, suitable as a header image. No text.`
+  }
+
+  async function generate() {
+    const prompt = $('prompt').value.trim()
+    if (!prompt) { toast('enter a prompt first'); return }
+    $('genBtn').disabled = true; $('resultPanel').style.display = 'none'; $('generating').style.display = 'block'
+    try {
+      const res = await ObsidianShell.generateImage(prompt, currentSize)
+      currentBase64 = res.base64
+      $('img').src = 'data:image/png;base64,' + res.base64
+      $('resultPanel').style.display = 'block'
+      $('generating').style.display = 'none'
+    } catch (e) { toast('error: ' + e.message); $('generating').style.display = 'none' }
+    $('genBtn').disabled = false
+  }
+
+  async function saveToNote() {
+    if (!currentBase64) return
+    const noteId = currentNoteId || $('noteSel').value
+    if (!noteId) {
+      // create a new note
+      const title = prompt('Save to a new note. Title?', 'Cover Art ' + new Date().toLocaleDateString())
+      if (!title) return
+      try {
+        const c = await ObsidianShell.createNote(title)
+        const md = `# ${title}\n\n![cover](data:image/png;base64,${currentBase64})\n\n_Generated by the Cover Art app._\n`
+        await ObsidianShell.saveNote(c.id, md)
+        await ObsidianShell.openNote(title)
+        toast('note created + opened ✓')
+      } catch (e) { toast('error: ' + e.message) }
+      return
+    }
+    // append to existing note
+    try {
+      const note = await ObsidianShell.getNote(noteId)
+      const content = (note.content || '') + `\n\n![cover](data:image/png;base64,${currentBase64})\n\n_Cover art generated by the Cover Art app._\n`
+      await ObsidianShell.saveNote(noteId, content)
+      await ObsidianShell.openNote(note.title)
+      toast('cover art added to ' + note.title + ' ✓')
+    } catch (e) { toast('error: ' + e.message) }
+  }
+
+  function downloadImg() {
+    if (!currentBase64) return
+    const a = document.createElement('a')
+    a.href = 'data:image/png;base64,' + currentBase64
+    a.download = 'cover-art-' + Date.now() + '.png'
+    a.click()
+  }
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2000) }
+
+  loadNotes()
+</script>
+</body>
+</html>

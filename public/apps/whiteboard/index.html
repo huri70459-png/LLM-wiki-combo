@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Whiteboard</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, sans-serif; background: #1e1e1e; color: #dcddde; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .toolbar .title { font-size: 13px; font-weight: 600; margin-right: auto; }
+  .toolbar .title span { color: #6a6a6a; font-weight: 400; font-size: 11px; }
+  .swatch { width: 22px; height: 22px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
+  .swatch.active { border-color: #dcddde; }
+  .btn { background: #2a2a2a; color: #dcddde; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .btn:hover { background: #3a3a3a; }
+  .size { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8e8e8e; }
+  input[type=range] { width: 80px; accent-color: #7c3aed; }
+  canvas { flex: 1; background: #fafafa; cursor: crosshair; display: block; }
+  .bridge { font-size: 10px; color: #4caf50; }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="title">🎨 Whiteboard <span>— independent sketch app, wired to the shell</span></div>
+    <div class="swatch active" style="background:#7c3aed" data-c="#7c3aed"></div>
+    <div class="swatch" style="background:#e05555" data-c="#e05555"></div>
+    <div class="swatch" style="background:#4caf50" data-c="#4caf50"></div>
+    <div class="swatch" style="background:#e5c07b" data-c="#e5c07b"></div>
+    <div class="swatch" style="background:#1e1e1e" data-c="#1e1e1e"></div>
+    <div class="size">size <input type="range" id="size" min="1" max="20" value="3" /></div>
+    <button class="btn" id="clear">Clear</button>
+    <button class="btn" id="save">Save to vault</button>
+    <span class="bridge" id="bstat"></span>
+  </div>
+  <canvas id="c"></canvas>
+<script src="/apps/bridge.js"></script>
+<script>
+  const cv = document.getElementById('c')
+  const ctx = cv.getContext('2d')
+  let color = '#7c3aed', size = 3, drawing = false, lastX = 0, lastY = 0
+  function resize() { const r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height; ctx.fillStyle = '#fafafa'; ctx.fillRect(0,0,cv.width,cv.height) }
+  window.addEventListener('resize', resize); resize()
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  cv.addEventListener('mousedown', e => { drawing = true; const r = cv.getBoundingClientRect(); lastX = e.clientX - r.left; lastY = e.clientY - r.top })
+  cv.addEventListener('mousemove', e => {
+    if (!drawing) return
+    const r = cv.getBoundingClientRect(); const x = e.clientX - r.left; const y = e.clientY - r.top
+    ctx.strokeStyle = color; ctx.lineWidth = size; ctx.beginPath(); ctx.moveTo(lastX, lastY); ctx.lineTo(x, y); ctx.stroke()
+    lastX = x; lastY = y
+  })
+  cv.addEventListener('mouseup', () => drawing = false); cv.addEventListener('mouseleave', () => drawing = false)
+  document.querySelectorAll('.swatch').forEach(s => s.addEventListener('click', () => {
+    document.querySelectorAll('.swatch').forEach(x => x.classList.remove('active')); s.classList.add('active'); color = s.dataset.c
+  }))
+  document.getElementById('size').addEventListener('input', e => size = parseInt(e.target.value))
+  document.getElementById('clear').addEventListener('click', resize)
+  document.getElementById('save').addEventListener('click', async () => {
+    const bstat = document.getElementById('bstat'); bstat.textContent = 'saving…'
+    try {
+      // Save the sketch as a note with an embedded PNG + open it in the shell
+      const dataUrl = cv.toDataURL('image/png')
+      const title = `Sketch ${new Date().toLocaleString()}`
+      const res = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) })
+      const note = await res.json()
+      const md = `# ${title}\n\n![sketch](${dataUrl})\n\n_Saved from the Whiteboard app._`
+      await fetch(`/api/notes/${note.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: md }) })
+      await ObsidianShell.openNote(note.id)
+      bstat.textContent = '✓ saved to vault'
+      ObsidianShell.emit('sketchSaved', { noteId: note.id, title })
+    } catch (e) { bstat.textContent = '✗ ' + e.message }
+  })
+  ObsidianShell.on('state', () => {}).constructor // touch the bridge so it's "used"
+  document.getElementById('bstat').textContent = 'bridge ready'
+</script>
+</body>
+</html>

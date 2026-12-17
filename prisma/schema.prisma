@@ -1,0 +1,291 @@
+// Prisma schema for Obsidian Clone + LLM Wiki
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[] @relation("FolderTree")
+  notes     Note[]
+  order     Float    @default(0)
+  collapsed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Note {
+  id         String   @id @default(cuid())
+  title      String
+  content    String   @default("")
+  folderId   String?
+  folder     Folder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  type       String   @default("markdown") // markdown | canvas | base
+  tags       String   @default("") // comma separated
+  properties String   @default("") // JSON string of key:value
+  pinned     Boolean  @default(false)
+  favorite   Boolean  @default(false)
+  order      Float    @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  // Phase 1 (blueprint v1.2 §9.3): local-first vault mirror state.
+  // pending | synced | conflict | failed
+  vaultSyncStatus String @default("pending")
+
+  bookmarks  Bookmark[]
+  wikiSource WikiSource?
+
+  @@index([folderId])
+  @@index([updatedAt])
+  @@index([vaultSyncStatus])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  noteId    String?
+  note      Note?    @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  title     String
+  path      String
+  order     Float    @default(0)
+  createdAt DateTime @default(now())
+}
+
+model WikiSource {
+  id         String   @id @default(cuid())
+  noteId     String   @unique
+  note       Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  sourceType String   @default("url") // url | youtube | pdf | text | file
+  sourceUrl  String?
+  status     String   @default("pending") // pending | processing | completed | failed
+  summary    String?
+  log        String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Setting {
+  id     String @id @default(cuid())
+  key    String @unique
+  value  String
+}
+
+// Mounted apps — Pattern A: the Obsidian shell routes/wires multiple apps
+// as iframe panes with a postMessage RPC bridge.
+model App {
+  id          String   @id @default(cuid())
+  name        String
+  icon        String   @default("📦")           // emoji or short label
+  url         String                            // URL embedded in the iframe
+  category    String   @default("general")
+  description String   @default("")
+  permissions String   @default("allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox")
+  order       Float    @default(0)
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Phase 0 — Trust substrate (blueprint v1.2 §9.2, fixes F1/F8).
+// Ported from the Brain OS v2.6 trust plane: every state change is versioned
+// (NoteRevision), audited (AuditEvent, append-only) and durable work rides a
+// queue (JobQueue: leases + exponential backoff + dead-letter).
+// ---------------------------------------------------------------------------
+
+// Snapshot of a note's previous state, written on every content-changing save
+// and on delete. NOTE: deliberately NO Prisma relation to Note — revision rows
+// must outlive note deletion (that is what makes deletes recoverable).
+model NoteRevision {
+  id          String   @id @default(cuid())
+  noteId      String
+  title       String
+  content     String
+  contentHash String   @default("") // sha256 of content
+  source      String   @default("editor") // editor | disk-sync | migration | delete
+  createdAt   DateTime @default(now())
+
+  @@index([noteId, createdAt])
+  @@index([createdAt])
+}
+
+// Append-only audit trail. Nothing in the codebase updates or deletes these
+// rows; the never-throw writer (src/lib/audit.ts) dead-drops to JSONL on DB
+// failure and replays on boot.
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actor      String   @default("shell") // shell | app:<appId> | agent | system
+  action     String // note.create | note.update | note.delete | wiki.ingest | job.* | audit.* | system.boot
+  entityType String   @default("note") // note | folder | wiki | job | audit | system
+  entityId   String?
+  status     String   @default("ok") // ok | dead-dropped | reconciled
+  details    String   @default("{}") // JSON object, truncated to 8 KB
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// Generic durable job queue (kind + payload + lease + backoff + dead-letter).
+// Phase 3 registers COMPRESS_FOLDER (rolling folder summaries, §9.5).
+model JobQueue {
+  id         String    @id @default(cuid())
+  kind       String // REINDEX_FOLDER | SYNC_VAULT | COMPRESS_FOLDER
+  payload    String    @default("{}") // JSON
+  status     String    @default("pending") // pending | running | done | dead
+  attempts   Int       @default(0)
+  maxAttempts Int      @default(3)
+  runAfter   DateTime  @default(now())
+  lockedAt   DateTime?
+  lockedBy   String?
+  lastError  String?
+  dedupKey   String?   @unique // idempotency: same key folds into the existing row
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, runAfter])
+  @@index([kind, status])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1 — Local-first vault (blueprint v1.2 §9.3, fixes F2).
+// VaultMirror is the sync bookkeeping for the on-disk .md mirror:
+//   vaultPath   — path relative to VAULT_ROOT (e.g. "projects/spec-draft-a1b2c3.md")
+//   baseContent — the exact bytes last agreed by BOTH sides (DB and disk);
+//                 this is the "base" of every three-way merge, so a hot edit
+//                 on one side can always be detected against a real base.
+//   status      — in_sync | conflict (409 surfaced to the editor until resolved)
+// Like NoteRevision, it deliberately has NO Prisma relation to Note: a mirror
+// row must outlive note deletion so the sync engine can propagate deletes to
+// disk even across a crash.
+// ---------------------------------------------------------------------------
+
+model VaultMirror {
+  id          String   @id @default(cuid())
+  noteId      String   @unique
+  vaultPath   String   @unique
+  baseContent String
+  baseHash    String   @default("")
+  status      String   @default("in_sync") // in_sync | conflict
+  syncedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([vaultPath])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Grounded AI over the vault (blueprint v1.2 §9.4, fixes F3/F4).
+// NoteVector is the embedding sidecar (Table 10): one row per note, keyed by
+// the note's contentHash, so the vector is recomputed only when the content
+// actually changed. Provider-flagged via the `model` tag (baseline
+// "shell-hash-v1" — deterministic hashed vectors, pure JS; a neural provider
+// can drop in later behind the same row). Like all Phase 0-2 sidecars it has
+// NO Prisma relation to Note: a vector row is derived cache — deleted with
+// the note and rebuildable from the DB at any time.
+// ---------------------------------------------------------------------------
+
+model NoteVector {
+  id          String   @id @default(cuid())
+  noteId      String   @unique
+  model       String   @default("shell-hash-v1")
+  contentHash String // sha256 of note content at embed time
+  dim         Int      @default(256)
+  vector      String // JSON array of floats (L2-normalized)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([model])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 — Capture and Memory Engine (blueprint v1.2 §9.5, fixes F5).
+// Ported from the Brain OS capture pipeline, scoped to our model:
+//   - Fix lifecycles walk Action rows (detected → suggested → attempted →
+//     verified | failed); a suggested fix is NEVER counted as a resolution
+//     until the user verifies it (health counts verified only).
+//   - Privacy is a pipeline stage, not a policy: secrets are replaced before
+//     anything persists, and the ORIGINAL lives exactly once, in the
+//     access-controlled RedactionEntry table (reveal is audited; rows are
+//     deleted with the note so secrets never outlive their note).
+// Like the Phase 0-2 sidecars, both models deliberately have NO Prisma
+// relation to Note: Action rows outlive note deletion (a fix's lifecycle is
+// worth keeping after the note is gone); RedactionEntry rows are the opposite
+// by design — they are evicted on note delete (they ARE the secret).
+// ---------------------------------------------------------------------------
+
+model Action {
+  id        String   @id @default(cuid())
+  noteId    String // the capture note the fix was extracted from (no relation: rows outlive note deletion)
+  kind      String   @default("fix") // fix | decision | entity
+  status    String   @default("detected") // detected | suggested | attempted | verified | failed
+  summary   String // short human title, e.g. "Fix missing python module"
+  detail    String   @default("") // extracted fix text (command / explanation)
+  result    String   @default("") // user-visible outcome once attempted/verified
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([noteId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model RedactionEntry {
+  id          String   @id @default(cuid())
+  noteId      String
+  placeholder String // the [REDACTED:<name>-<n>] marker written into the note
+  patternName String // which configured pattern fired
+  original    String // the secret itself — persists HERE and nowhere else (access-controlled)
+  entrySource String   @default("editor") // editor | capture | ingest | migration
+  createdAt   DateTime @default(now())
+
+  @@index([noteId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 — NotebookLM-Style Generators (blueprint v1.2 §9.6, fixes F9).
+// Asset is the sha256 ledger: one row per generated artifact (audio overview,
+// mind map, flashcard deck). Like Action rows, Asset rows deliberately have
+// NO Prisma relation to Note — artifacts OUTLIVE note deletion (a deleted
+// note's audio stays playable), and the (kind, sourceContentHash) unique pair
+// is the cache: re-generating an unchanged note reuses the cached row instead
+// of paying the LLM/TTS cost again.
+//   sha256            — hash of the artifact itself (content-addressed; audio
+//                       bytes are stored on disk at .assets/<sha256>.<ext>,
+//                       text payloads inline in `payload`)
+//   sourceContentHash — hash of the SOURCE content at generation time (cache key)
+//   sourceNoteId      — free text: the generating note's id, or "folder:<id>"
+//                       for folder-digest audio overviews
+// ---------------------------------------------------------------------------
+
+model Asset {
+  id                String   @id @default(cuid())
+  kind              String // audio-overview | mindmap | deck
+  sha256            String
+  sourceNoteId      String
+  sourceContentHash String
+  sourceTitle       String   @default("")
+  mimeType          String // audio/wav | application/json
+  payload           String   @default("") // outline/mermaid/cards JSON; base64 audio when the vault is off
+  bytesPath         String   @default("") // <VAULT_ROOT>/.assets/<sha256>.<ext> for binary artifacts
+  byteSize          Int      @default(0)
+  tokenCost         Int      @default(0) // LLM tokens spent (usage when reported, estimate otherwise)
+  generator         String   @default("shell-composite-v1") // provider tag (Phase 2 provider-flag pattern)
+  createdAt         DateTime @default(now())
+  generatedAt       DateTime @default(now())
+
+  @@unique([kind, sourceContentHash])
+  @@index([sourceNoteId])
+  @@index([kind])
+  @@index([createdAt])
+}

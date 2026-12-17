@@ -1,0 +1,294 @@
+[TABLE]
+P  R  O  D  U  C  T     E  N  G  I  N  E  E  R  I  N  G     R  E  V  I  E  W / Blueprint Version / Comparison / The Obsidian Shell implementation blueprint examined across its two revisions — v1.0, the delivered artifacts, against v1.1, the revised draft / Subject: Comparative Review and Implementation Blueprint, v1.0 vs v1.1 / Scope: Structural diff, robustness additions, regression register, consistency audit / Prepared by: Z.ai Engineering / Date: December 17, 2026 (internal) /  / Obsidian Shell                                        December 2026
+[/TABLE]
+[Normal] Table of Contents
+[Normal] Note: This Table of Contents is generated via field codes. To ensure page number accuracy after editing, please right-click the TOC and select “Update Field”.
+[Heading 1] Executive Summary
+[Normal] This document compares the two existing revisions of the Comparative Review and Implementation Blueprint for the Obsidian Shell and recommends which text becomes canonical. Version 1.0 is the delivered artifact set: a 31-page DOCX/PDF dated December 17, 2026, carrying 12 numbered content tables, 2 figures, 3 appendices and a 46-dev-day, 7-phase plan. Version 1.1 is the revised draft supplied the same day, presented as fully integrating the strategic, structural and technical improvements discussed after delivery: the appendices are inlined, a new opening section states the product thesis and ten measurable success criteria, and roughly two dozen concrete robustness additions are woven into the phases.
+[Normal] The comparison finds that v1.1 is the better plan and v1.0 is the better record. v1.1 genuinely strengthens the blueprint: it adds a bootstrap migration for the 43 existing notes and an audit dead-drop to Phase 0, a three-way merge UI, file watching and asset handling to Phase 1, an embedding specification with a keyword-only fallback and a golden smoke set to Phase 2, user-configurable redaction to Phase 3, cost guardrails and output contracts to Phase 4, hardened interop to Phase 5, and named verification-suite counts plus a CI pipeline to Phase 6 — re-estimating the effort honestly from 46 to 47 dev-days. It also adds five new sections (data migration, UX principles, observability, rollback strategy, post-Phase-6 roadmap) that v1.0 lacked entirely.
+[Normal] But the revision pays for its focus by demoting v1.0's evidence apparatus: the 24-row capability matrix, the architecture comparison and both figures are replaced with pointers to “the original document”; the per-phase file-level task lists and acceptance criteria are stripped from six of seven phases; the Phase 4 body narrows to audio-only while its own thesis still promises mind maps and study decks; and the app inventory now lists 26 apps while claiming 27 — the one outright factual error introduced by the revision.
+[Normal] The recommendation is therefore not to choose between the drafts but to cut a v1.2 merge: adopt the v1.1 skeleton, re-import the v1.0 evidence and implementation scaffolding, and fix the two defects. Section 9 provides a twelve-item merge checklist. Because the merge touches only review text — the Phase 0 work items are identical in both versions, and v1.1 actually strengthens Phase 0 — the phase order and the 47-day estimate can be approved now, with Phase 0 started immediately and v1.2 finished in parallel before the Phase 0 review.
+[Heading 1] 1. Purpose, Basis and Method
+[Normal] Two revisions of the same blueprint now circulate. Version 1.0 was delivered as the finished review artifact — a Word document and its rendered PDF, 31 A4 pages, approximately 10,000 words, with 12 numbered content tables, 2 embedded figures and 3 appendices (mounted-app inventory, bridge RPC inventory, schema comparison). Version 1.1 arrived as a revised draft text, roughly one third the prose volume, describing itself as the complete revision that inlines the appendices, adds the agreed sections and tightens the executive summary and conclusions. Before the team approves the phase sequence and starts Phase 0, it needs to know which text is canonical, exactly what changed between them, and whether anything broke in transit. This document answers those three questions.
+[Heading 2] 1.1 Basis of each version
+[Normal] For v1.0, the delivered DOCX was extracted programmatically — every paragraph, heading, table and image reference read in document order — so the structure and every quantitative claim cited here come from the artifact itself, not from memory of writing it. The rendered PDF was checked independently for page count and caption numbering. For v1.1, the audited object is the draft text exactly as supplied. Every count in this comparison — apps listed, tables, figures, dev-day sums, schema rows, suite check counts — was verified by script against both texts rather than read by eye; the two failures that verification surfaced are reported in Sections 6 and 8.
+[Heading 2] 1.2 Reading conventions
+[Normal] Throughout this comparison, “v1.0” is the delivered artifact set and “v1.1” is the revised draft. Changes are typed as Added (new in v1.1), Changed (present in both, altered), Moved (relocated, including the appendix inlining), Removed (deleted without replacement), and Regression (a removal or alteration that damages the document). Regressions are numbered R1 through R10 and each carries a severity and a pointer into the v1.2 merge checklist. This document compares the two versions of the blueprint; it does not re-argue the underlying product comparison against OBA-ultimate, Obsidian.md and NotebookLM, which both versions share and which v1.0 evidences in full.
+[Heading 1] 2. The Two Versions at a Glance
+[Normal] The quantitative deltas between the versions are small in count and large in kind. Nothing was randomized: the prose shrank by design, the blueprint grew by design, and the losses concentrate in two places — the evidence layer and the implementation scaffolding.
+[Normal] Table 1: Quantitative deltas between v1.0 and v1.1
+[TABLE]
+Property | v1.0 (delivered artifacts) | v1.1 (revised draft) | Reading
+Rendered length | 31 A4 pages | Text-only draft (roughly one third the prose) | Deliberate condensation
+Prose volume | ~10,000 words | ~2,900 words | Compressed throughout
+Top-level structure | 10 sections + 3 appendices | 13 sections (0–12), no appendices | Appendices inlined
+Content tables | 12, numbered Table 1–12 | 8, only one numbered | Numbering discipline lost
+Figures | 2 (code allocation, capability radar) | 0, two pointers to the original | Evidence layer demoted
+Findings | 10 (F1–F10) | 10, text tightened | Unchanged
+Risk register | 6 risks | 6 risks, tightened | Unchanged
+Phases | 7, 46 dev-days (Phase 0: 4) | 7, 47 dev-days (Phase 0: 5) | Honest re-estimate
+Per-phase task lists | 7 of 7 phases | 0 of 7 phases | Scaffolding stripped (R4)
+Per-phase acceptance criteria | 7 of 7 phases | 1 of 7 (Phase 0 only) | Scaffolding stripped (R4)
+App inventory | 27 apps, 11 categories | 26 apps listed; claims 27 | Factual mismatch (R3)
+Schema mapping | 13 concern rows | 7 rows | Cut too deep (R6)
+Sources | 8 items | 7 items (two merged) | Condensed
+[/TABLE]
+[Normal] Three stories explain the whole table. First, v1.1 deliberately condenses the shared narrative — the baselines, the Brain OS code review and the comparative analysis — to make room at the front for strategy and to keep the document readable; most of that compression is fine and some is an improvement. Second, v1.1 deliberately strengthens the blueprint — every phase gains concrete robustness additions, five new sections cover migration, UX, observability, rollback and the longer roadmap, and the estimate honestly moves from 46 to 47 dev-days. Third, the collateral damage is real but traceable: the evidence apparatus that grounded v1.0's findings now lives only in the v1.0 artifacts, and the file-level task lists and acceptance criteria that made the blueprint executable were not carried over. Sections 5 and 6 itemize the second and third stories; Section 9 turns them into the merge plan.
+[Heading 1] 3. Executive Verdict and Scorecard
+[Heading 2] 3.1 The verdict
+[Normal] Read as a plan, v1.1 is the stronger document. It states the product thesis before any evidence, converts the blueprint's definition of done into ten measurable baseline-to-target metrics, and hardens every phase with specific, testable mechanisms: a bootstrap migration so the 43 existing notes enter the revision history on day one, an audit dead-drop so a failed audit write is replayed rather than lost, a three-way merge UI for sync conflicts, chokidar-based file watching, a fully specified shell-hash-v1 embedding with a keyword-only degraded mode, a golden smoke set gating Phase 2, user-configurable redaction patterns and fold windows, a 20,000-word generator guardrail with a machine-readable output contract, an optional HTTP+SSE transport for MCP, and named suite counts (60 checks across five suites) wired into a GitHub Actions pipeline. Its five new sections — migration, UX principles, observability, rollback and the post-Phase-6 roadmap — close holes that v1.0 acknowledged only implicitly, and its re-estimate from 46 to 47 dev-days is honest arithmetic for the added Phase 0 scope.
+[Normal] Read as a record, v1.0 remains the stronger document, and by a wider margin. The revision demoted exactly the parts that made the original review auditable: the 24-row capability matrix, the architecture comparison and both figures survive only as “see the original document” pointers that cannot be resolved inside v1.1; the per-phase task lists and acceptance criteria — the file paths, routes and pass/fail gates an executing engineer works from — were stripped from six of the seven phases; the Phase 4 body now describes only the audio generator while the thesis three paragraphs earlier still promises mind maps and study decks; and the mounted-app inventory lists 26 apps against a repeated claim of 27. A document whose stated method is that “every finding cites the matrix row or table that evidences it” cannot, in the same draft, delete the matrix. The canonical blueprint therefore has to be a merge: v1.1's skeleton and additions, v1.0's evidence and scaffolding, plus two defect fixes.
+[Heading 2] 3.2 Scorecard
+[Normal] Table 2: Version scorecard by dimension
+[TABLE]
+Dimension | v1.0 (delivered artifacts) | v1.1 (revised draft) | Advantage
+Strategic framing | Thesis buried in conclusions; no numeric targets | Section 0 thesis plus 10 measurable success criteria | v1.1
+Evidence and traceability | Complete: 24-row matrix, radar, charts, inventories, receipts, numbered and cross-referenced | Demoted to two dangling pointers; 0 figures; key inventories cut | v1.0
+Blueprint robustness | Sound phase narrative; no migration, rollback or ops story | ~24 concrete additions plus 5 new operational sections | v1.1
+Implementation-grade detail | File-level task lists and acceptance criteria in 7 of 7 phases | 0 of 7 task lists; acceptance survives in Phase 0 only | v1.0
+Internal consistency | All counts reconcile; continuous numbering | 26 apps listed vs 27 claimed; Phase 4 narrower than its own thesis | v1.0
+Standalone completeness | Self-contained 31-page artifact | Depends on v1.0 for matrix, radar, architecture table and figures | v1.0
+Effort honesty | 46 dev-days with pacing basis | 47 dev-days matching the added Phase 0 scope (delta undocumented) | v1.1
+Executive readability | Dense but complete | Front-loaded, crisp, roughly one third the length | v1.1
+[/TABLE]
+[Heading 2] 3.3 Bottom line
+[Normal] v1.1 is the better plan; v1.0 is the better record; neither supersedes the other. The v1.2 merge in Section 9 takes fifteen minutes of editing decisions, touches no engineering, and produces the artifact both drafts are trying to be.
+[Heading 1] 4. Structural Comparison: How the Skeleton Changed
+[Heading 2] 4.1 Section map
+[Normal] The table below maps every v1.0 element to its v1.1 location. Three structural moves account for the layout change: the thesis and success criteria were pulled from the conclusions into a new Section 0 at the very front; the three appendices were inlined into the sections that use them (the app and bridge inventories into the current-state audit, the schema comparison into the blueprint's principles section); and the gap analysis, blueprint, risks and conclusions were each renumbered one step down, leaving the blueprint as Section 9.
+[Normal] Table 3: Section map, v1.0 to v1.1
+[TABLE]
+v1.0 element | v1.1 location | Change
+Executive Summary | 1. Executive Summary | Condensed (kept)
+1. Scope, Method and Sources | 2. Scope, Method and Sources | Condensed; convention paragraph dropped
+2. Current-State Audit (§2.1–2.3) | 3. Current-State Audit (§3.1–3.3) | Renumbered; receipts and 4 metrics rows dropped (R9)
+— (new) | 0. Product Thesis and Success Criteria | Added (thesis relocated + criteria new)
+Appendix A: Mounted App Inventory (27 apps) | 3.1.1 Mounted App Inventory (26 listed) | Moved and reduced (R3)
+Appendix B: Bridge RPC Inventory | 3.1.2 Shell Bridge RPC Inventory | Moved; forward-compatibility note dropped
+3. Code Review: Brain OS (§3.1–3.9) | 4. Code Review (§4.1–4.6) | Merged and condensed; weaknesses dropped (R7)
+Table 2: Brain OS module LOC | — | Removed (R8)
+4. Obsidian.md baseline + Table 3 (11 capabilities) | 5. Obsidian.md baseline (no table) | Condensed; inventory dropped (R8)
+5. NotebookLM baseline + Table 4 (7 capabilities) | 6. NotebookLM baseline (no table) | Condensed; inventory dropped (R8)
+6.1 Code allocation + Figure 1 | 7.1 (one sentence) | Figure lost, pointer only (R1, R2)
+6.2 Capability matrix (24 rows) | 7.2 (pointer plus two scores) | Evidence demoted (R1)
+6.3 Capability profile + Figure 2 (radar) | 7.2 (pointer) | Figure lost (R1, R2)
+6.4 Architecture comparison (10 dimensions) | 7.3 (pointer) | Evidence demoted (R1)
+6.5 One-line lessons (4 lessons) | 0.1 thesis (3 lessons) + conclusions | Moved; fourth lesson folded away
+7. Gap Analysis: Ten Key Findings | 8. Gap Analysis: Ten Key Findings | Kept; text tightened
+8.1 Principles and target architecture | 9.1 Guiding Principles and Target Architecture | Renumbered (kept)
+Appendix C: Schema comparison (13 rows) | 9.1.1 Data Schema Comparison (7 rows) | Moved and reduced (R6)
+8.2–8.8 Phases 0–6 with Tasks and Acceptance | 9.2–9.8 Phases 0–6, no task lists | Scaffolding stripped (R4); additions inserted
+8.9 Effort table (46 dev-days) | 9.9 Effort table (47 dev-days) | Re-estimated
+8.10 Out of scope + definition of done | 9.10 Deliberately Out of Scope | Definition of done replaced by §0.2 criteria
+— (new) | 9.11 Data Migration Plan | Added
+— (new) | 9.12 UX/UI Design Principles | Added
+— (new) | 9.13 Observability | Added
+— (new) | 9.14 Rollback Strategy | Added
+— (new) | 9.15 Post-Phase-6 Roadmap | Added
+9. Risks and Mitigations (6 risks) | 10. Risks and Mitigations (6 risks) | Kept; tightened
+10. Conclusions and Immediate Next Steps | 11. Conclusions and Immediate Next Steps | Condensed; thesis moved to §0.1
+Sources and References (8 items) | Sources and References (7 items) | Two Obsidian items merged
+[/TABLE]
+[Heading 2] 4.2 The three structural moves, assessed
+[Normal] Front-loading the thesis is the best structural decision in v1.1. In v1.0 the product thesis appeared as one sentence on the penultimate page; a reader had to absorb 27 pages of audit before learning what the document was building toward. As Section 0, the same sentence plus ten success criteria now define the frame everything else fills, and the success-criteria table gives the phase plan a measurable exit gate that v1.0's prose definition of done only gestured at. Inlining the appendices is more mixed: it improves narrative flow — the app and bridge inventories genuinely belong beside the architecture metrics they summarize — but the appendices also served a reference purpose (the schema mapping especially reads like a lookup table, not prose), and inlining coincided with cutting their content. The renumbering itself is internally consistent; no v1.1 cross-reference points at a v1.0 number.
+[Heading 2] 4.3 Numbering discipline
+[Normal] v1.0 numbered every artifact continuously — Table 1 through 12, Figure 1 and 2 — and every in-text reference resolved inside the document. v1.1 numbers exactly one table (“Table 1: Obsidian Shell metrics”), leaves its other seven tables unnumbered, carries no figures, and twice points the reader to the original document for the matrix, radar and architecture comparison. For a working draft that is a style lapse; for a document that circulates as the standalone blueprint of record, it is a defect: the reader of v1.1 cannot check a single capability claim against the matrix that allegedly evidences it. Restoring continuous numbering is merge item 2, and it is a prerequisite for merge item 1, because re-importing the evidence only helps if the findings can cite it.
+[Heading 1] 5. What v1.1 Improves
+[Heading 2] 5.1 Strategic framing: thesis and success criteria
+[Normal] The single best addition in v1.1 is its Section 0. The product thesis — a local-first, file-backed, AI-native second brain with auditable notes, citing-or-refusing AI, one-click transformations and MCP access for external agents — existed in v1.0 only as a sentence in the conclusions. v1.1 puts it on page one and, more importantly, binds it to ten measurable success criteria, reproduced below. Each criterion is testable at Phase 6 exit, and the set aligns with the machinery the phases actually build: the suite criterion (“60+ checks, 5 suites”) matches the named Phase 6 counts exactly, the VS Code criterion is enabled by the Phase 1 file watcher, and the citation criterion is what the Phase 2 golden smoke set measures. This is the difference between a document that describes intent and a document that can be audited against its own promises.
+[Normal] Table 4: v1.1 success criteria (Section 0.2), reproduced
+[TABLE]
+Metric | Baseline (today) | Target (post-Phase 6)
+Notes recoverable after edit | 0% | 100% (revisions)
+AI answers with validated citations | 0% | ≥90% on smoke set
+Notes editable in VS Code and reflected | No | Yes, under 2 s round-trip
+Vault portable to another editor | No | Yes (Obsidian-compatible .md)
+External agent can list/search notes | No | Yes (MCP)
+Verification suites passing | 0 | 60+ checks, 5 suites
+Time from note to audio overview | N/A | Under 30 s
+Capture pipeline redacts secrets | No | Yes, at every entrypoint
+Job queue retries failures | No | Yes, with dead-letter
+Bridge sandboxed per app | No | Yes, versioned manifest
+[/TABLE]
+[Heading 2] 5.2 Phase-level robustness additions
+[Normal] Every phase except the vault mirror itself gains at least one concrete mechanism in v1.1, and each addition closes a question v1.0 left open. The bootstrap migration answers “what happens to the 43 notes that already exist when revisions arrive”; the audit dead-drop answers “what happens when the never-throw audit writer itself fails”; the keyword-only fallback answers “what does the user see when the embedding provider is down”; the redaction audit view answers “how does a user trust a redactor that can make mistakes”. The table lists every addition with the v1.0 gap it closes.
+[Normal] Table 5: v1.1 phase additions and the v1.0 gaps they close
+[TABLE]
+Phase | Addition in v1.1 | What it closes over v1.0
+0 | Bootstrap migration writes a synthetic revision for every existing note | No story for the 43 pre-existing notes entering revision history
+0 | Audit dead-drop (logs/audit-fallback.jsonl) plus boot reconciliation | Never-throw writer still silently lost events on DB failure
+0 | Acceptance extended to the dead-drop path | Acceptance covered revisions and jobs only
+1 | Three-way merge conflict UI (theirs / ours / both), inline | “Conflict surface in the editor” had no designed interaction
+1 | chokidar file watcher, 500 ms debounce, boot-time reconciliation | Disk edits required a manual Sync trigger
+1 | Assets copied to vault/.attachments/ with sha256 names | No on-disk policy for images referenced by mirrored notes
+1 | Performance criterion: 1,000 notes reconcile at boot under 5 s | No perf budget on the mirror
+2 | shell-hash-v1 fully specified: 256-dim, L2-normalized, char 4-grams + TF, pure JS | v1.0 named the model tag only
+2 | Provider-unavailable fallback: keyword-only mode with explicit UI badge | Provider flag existed; degraded mode had no UX
+2 | Golden smoke set: 10 questions with expected answers and source IDs gate acceptance | Smoke set existed as an acceptance phrase, not a committed gate
+2 | Suggested-question economics: ~500-token pass, cached forever, regenerated on content-hash change | “Cached” with no cost or invalidation policy
+3 | Redaction patterns user-configurable in Settings (defaults: sk-, ghp_, AKIA, Bearer, PEM) | Fixed patterns, reviewable but not editable
+3 | Redaction audit view with one-click reveal into an access-controlled table | Counts were stamped but originals had no governed recovery path
+3 | Configurable fold window (capture.foldWindowHours) | 36-hour window hard-coded, “tunable” only in code
+4 | Asset model made explicit: sha256 identity, outlives note deletion | Asset ledger existed only as an appendix schema row
+4 | Two-host podcast script detail over the existing TTS route | Audio overview described in one line
+4 | Cost guardrail: generators refuse notes over 20,000 words without confirmation | No generator cost control
+4 | Output contract: assetId, mimeType, sourceNoteId, generatedAt, tokenCost | No machine-readable generator result
+5 | Optional HTTP+SSE MCP transport behind the ingest token | stdio-only server excluded remote clients
+5 | Clipper auth: short-lived token embedded in the bookmarklet at install time | Static settings token
+5 | Manifest mount refusal: apps declare required methods; shell refuses unsupported | Allowlist enforcement without a declared-requirements contract
+6 | Named suite counts: 12 + 15 + 10 + 12 + 11 = 60 checks across 5 suites | “Target of 60+” with no allocation
+6 | GitHub Actions pipeline: lint, typecheck, build, test, docker-build per PR | CI gate listed steps without a platform or PR scope
+[/TABLE]
+[Heading 2] 5.3 Five new blueprint sections
+[Normal] v1.1 also adds five whole sections v1.0 lacked. The Data Migration Plan is the most important: it protects the 43 live notes across the exact transitions that could lose them (Phase 0 bootstrap, Phase 1 initial export with boot reconciliation, Phase 3 re-classification of existing Quick Capture notes through the new capture gate). v1.0's acceptance tests implicitly assumed a greenfield vault; the migration plan is what makes the blueprint safe to run against production data. The UX principles consolidate what v1.0 scattered through phase prose into standing policy — audit surfaces and citations never block authoring, conflicts are inline banners rather than modals, generators live one click away in the palette and one button away in the editor. Observability extends v1.0's health endpoint into traceId-structured logging, a Prometheus-format /api/metrics endpoint (queue depth, vault sync status, embedding cache hit rate, generator cost) and an /api/errors ring buffer. The Rollback Strategy gives every phase a kill switch through environment flags (VAULT_ENABLED, SEARCH_MODE, CAPTURE_ENABLED) with the database authoritative at all times — cheap insurance v1.0 never stated. The Post-Phase-6 Roadmap makes the earlier “re-audit after Phase 4” recommendation concrete by naming the five follow-on candidates, including the two search upgrades (FTS5, neural embeddings) that both versions agree are the known baseline limits.
+[Heading 2] 5.4 Effort honesty
+[Normal] v1.1 re-estimates the plan from 46 to 47 dev-days, all of the increase landing on Phase 0 (4 to 5 days), which is exactly where the two new robustness items (bootstrap migration and audit dead-drop) were added. The arithmetic is honest and the scope change justifies it. Two nits: the revision never flags that the number moved, so anyone tracking estimates across versions must diff the tables to notice; and v1.0's pacing basis (roughly two dev-days per worklog iteration of comparable size), which made the original estimate arguable from evidence, was dropped, leaving the 47 days asserted rather than derived. Neither changes the verdict: v1.1 is the more honest estimate; it should simply carry a change log entry.
+[Heading 1] 6. What v1.1 Regresses or Breaks
+[Normal] Ten regressions survive the revision. Two are outright defects (R3, R5); the rest are deletions whose cost the revision did not price in. Each item below states what was lost, why it mattered, and where the v1.2 merge in Section 9 repairs it.
+[Normal] Table 6: Regression register
+[TABLE]
+ID | Regression | Severity | Repaired by
+R1 | Evidence layer demoted to dangling “see the original document” pointers (24-row capability matrix, architecture comparison, code-allocation measurements) | Critical (standalone use) | Merge items 1–2
+R2 | Both figures lost: code-allocation chart and capability radar | High | Merge items 1–2
+R3 | App inventory lists 26 apps while the text claims 27 across 11 categories (Example External dropped, external category with it) | High (factual) | Merge item 3
+R4 | Per-phase file-level task lists and acceptance criteria stripped from Phases 1–6 | High | Merge item 4
+R5 | Phase 4 body narrowed to the audio generator; mind map and deck/study-guide generators gone while §0.1 and §1 still promise them | High (contradiction) | Merge item 5
+R6 | Schema mapping cut from 13 rows to 7, dropping the Setting and App-registry rows that Phases 3 and 5 depend on | Medium-High | Merge item 6
+R7 | Brain OS weaknesses section dropped; the code review keeps only the praise | Medium | Merge item 7
+R8 | Obsidian and NotebookLM capability inventories and the Brain OS module LOC table dropped | Medium | Merge item 8
+R9 | Verification receipts and the live-vault metrics rows dropped from the audit (byte-size artifacts, bus session, 43-note vault contents) | Medium | Merge item 9
+R10 | Phase 6 loses its Docker/compose/Caddy and /api/health tasks and all acceptance criteria; new §9.13 observability has no implementing phase | Minor-Medium | Merge item 10
+[/TABLE]
+[Normal] R1 — the evidence layer. v1.0's central methodological promise was that every qualitative score and every finding traces to a matrix row: the Trust score of 1, the AI-breadth score of 5, all ten findings, and the “complementary halves” verdict all cited Table 5 or a figure. v1.1 retains the scores, the findings and the verdict, and replaces their evidence with two parenthetical pointers to the original document. Inside v1.1 those references cannot be resolved; a reader must hold both documents open to verify anything. For a blueprint seeking approval, that is the difference between an argument and an assertion.
+[Normal] R2 — the figures. The code-allocation chart (interface-plus-apps versus engine-plus-verification, measured by wc -l) and the eight-axis capability radar were the two fastest conveyors of the review's thesis: same total scale, opposite allocation; complementary halves, merge target visible. v1.1 compresses each to a sentence or a score pair. Charts are re-importable — the data is in v1.0 — but until the merge, v1.1 cannot be shown to a stakeholder and understood in ninety seconds.
+[Normal] R3 — the app inventory. v1.0's inventory carried 27 apps across 11 categories, including Example External under the external category — the placeholder that proves cross-origin iframes mount, which is a platform claim, not a demo. v1.1 repeats “27 apps across 11 categories” in its metrics table, its executive summary and its conclusions, but its own inventory in Section 3.1.1 lists 26 apps across 10 categories. This is the only outright factual error either version contains, and it sits in the section a skeptical reader checks first. Either the row comes back or every count comes down; the recommendation is to restore it, because external mounting is one of the platform's real capabilities.
+[Normal] R4 — the implementation scaffolding. v1.0 gave every phase a task list naming the files to create or touch (src/lib/audit.ts, src/lib/jobs.ts, /api/vault/sync/route.ts, /api/vault/import/route.ts, the editor status chip, the boot reconciliation hook, src/lib/embeddings.ts, src/lib/retrieval.ts, /api/search v2, src/lib/wiki.ts, /api/questions, src/lib/privacy-redactor.ts, src/lib/capture-router.ts, /api/capture, the Action banner, the capture(text) bridge method, /api/generators/*, scripts/mcp_server.mjs, /api/clipper, the self-test app, five verify scripts, Dockerfile and compose) and acceptance criteria that read as pass/fail tests. v1.1 scatters module names through prose and keeps only Phase 0's acceptance. A document titled Implementation Blueprint whose phases carry no task lists and no acceptance gates is a strategy memo; the executing half of v1.0 must come back.
+[Normal] R5 — the Phase 4 narrowing. Section 0.1 promises that every note can become audio, a mind map, or a study deck in one click; the executive summary lists “audio overviews, mind maps, auto-flashcards” as Phase 4 deliverables; and the success-criteria table implies all three. The Phase 4 body, however, now describes only the Asset model, the audio overview, the cost guardrail and the output contract. The mind-map generator (LLM outline into an interactive map, saved as a portable Mermaid block) and the deck and study-guide work (auto-generated flashcard decks, the study-guide template) silently vanished, along with their acceptance tests (a 3-level outline renders and exports; a 500-word note yields a working 8-card deck). F9 cannot be closed by audio alone; the phase body must match its own promises.
+[Normal] R6 — the schema mapping. Cutting Appendix C from 13 rows to 7 removed, among others, the two rows the new features depend on: the Setting model is where Phase 3 stores the user-configurable redaction patterns and capture.foldWindowHours, and where Phase 5 stores the ingest token; the App-registry row is where Phase 5 turns App.permissions into the per-app method allowlist. v1.1 added features that read and write exactly the schema rows it deleted — the strongest internal argument that the cut went too deep. The Users row (deliberately not adopted) and the derived-graph row (a Phase 7+ candidate) were safe to drop; Setting and App-registry are not.
+[Normal] R7 — the Brain OS weaknesses. v1.0 devoted a full section to what the benchmark does badly: the capture-first interface that competes with Obsidian on its weakest axis, the self-declared baseline retrieval (hashed vectors, no FTS5 — stated by the Brain OS team themselves), the modest bipartite graph, the homemade auth surface a local-first tool should not need, the optional socket.io dependency, and the repository hygiene issues including the unreproducible-verification note in the design plan. That section was the “steal with eyes open” safeguard for a blueprint whose core move is porting Brain OS patterns wholesale. v1.1 keeps only the verdict and one hashed-embeddings risk. The risk register partially compensates, but a compressed panel of the six weaknesses should return.
+[Normal] R8 — the capability inventories. The 11-row Obsidian table and 7-row NotebookLM table carried the receipts (source limits of 50 free / 300 Pro, 200 MB / 500,000 words per source, per-tier research quotas) and, more importantly, the third column that mapped every capability to a blueprint phase — the mechanism by which the baselines justified the roadmap rather than decorating it. The lessons paragraphs keep the morals and lose the traceability. Either the tables return or their numbers and phase-mappings fold into the baseline prose.
+[Normal] R9 — the receipts. v1.0's “what the shell does well” section cited the worklog evidence: a 288,448-byte WAV from the TTS route, a 137 KB generated JPEG, three genuine web image-search results, and the app-bus verification session with two Echo Bridge and two Whiteboard instances exchanging messages with correct cleanup. Its metrics table carried the live vault (43 notes, 6 folders, 27 registered apps, 1 ingested wiki source) and the code measurements (20 API routes / 614 lines; 11,135 lines of TS/TSX; 4,718 lines of mounted-app HTML). v1.1 asserts the strengths without the receipts, drops four of nine metrics rows, and the 43-note figure now first appears inside the migration plan with no audit provenance. v1.0's stance was “measured, not asserted”; the receipts are worth restoring.
+[Normal] R10 — the Phase 6 operations story. v1.1's Phase 6 keeps the self-test app, the five named suites and the CI pipeline, but loses the Dockerfile, compose recipe, Caddyfile update, the /api/health route and the entire acceptance block — docker-build survives only as a CI step. Meanwhile the new Section 9.13 promises structured logs, /api/metrics and /api/errors that no phase is tasked to build. The observability section is a genuine improvement; it simply needs its implementing tasks restored to Phase 6 so intent and execution meet.
+[Heading 1] 7. Neutral Changes and Condensations
+[Normal] Not every difference has a winner. The items below are condensations, relocations or rewordings where v1.1 neither gains nor loses material value, or where a small gain and a small loss cancel out. They are listed so the v1.2 editor knows they need no action beyond a deliberate keep/drop decision.
+[Normal] Table 7: Neutral changes
+[TABLE]
+Item | v1.0 to v1.1 | Assessment
+Executive summary | 5 paragraphs reduced to 4; comparator texture (2,955-line / 273-check contrast, Brain OS weakness teaser) traded for the crisper “unify all four value propositions” frame | Wash — cleaner, thinner
+Conclusions | Tightened; thesis sentence relocated to §0.1, removing v1.0's duplication between Section 10 and the blueprint preamble | Slight improvement
+Findings register | Same 10 findings and severities; F8 rendered “Med-High”; the two narrative-emphasis paragraphs folded into the thesis | Wash
+Risk register | Same 6 risks, likelihoods and impacts; mitigations tightened, phase anchors kept | Wash
+Sources | 8 items to 7; Obsidian homepage and changelog merged into one entry | Wash — nothing lost
+Definition of done | Prose paragraph in §8.10 replaced by the §0.2 criteria table | Upgrade in measurability; the one-notebook end-state example is gone
+Bridge forward-compatibility note | Appendix B's list of future methods (capture(text), getQuestions, generateAudio/Mindmap/Deck, manifest allowlists) dropped | Slight loss for app authors
+Estimate pacing basis | The worklog-derived “two dev-days per comparable iteration” note dropped from the effort table | Slight loss — the number is now asserted, not derived
+[/TABLE]
+[Normal] One judgment call deserves a note. Folding the fourth one-line lesson (“from ourselves: the mounted-app platform and the seven AI modalities are the assets the merged system keeps”) out of Section 0.1 looks like a loss, but the same claim now opens and closes the v1.1 conclusions (“the only system of the four that combines a live multi-app platform with seven working AI modalities”). The information survives; only the symmetry of “four lessons for four systems” is gone. That is taste, not damage.
+[Heading 1] 8. Factual Consistency Audit
+[Normal] Every count both versions assert was re-measured from the artifacts. The factual core of the review survived the revision intact; the failures are confined to the two defects already registered (R3, R5) plus deliberate, defensible compression.
+[Normal] Table 8: Cross-version consistency of key claims
+[TABLE]
+Claim | v1.0 | v1.1 | Verdict
+27 mounted apps | Inventory lists 27 (incl. Example External) | Text claims 27; inventory lists 26 | FAIL in v1.1 (R3)
+11 app categories | Inventory shows 11 (incl. external) | Text claims 11; inventory shows 10 | FAIL in v1.1 (R3)
+23 bridge RPC methods, 5 groups | 6 + 3 + 7 + 4 + 3 = 23 | Same groups, 23 | Consistent
+6 Prisma models | Folder, Note, Bookmark, WikiSource, Setting, App | Same | Consistent
+7 AI modalities wired end-to-end | Listed and evidenced | Listed | Consistent
+43 live notes | Metrics row: 43 notes, 6 folders, 27 apps, 1 wiki source | Appears only in §9.11 migration plan | Consistent claim, weaker provenance (R9)
+10 findings, F1–F10 | Register with severities | Same register, tightened text | Consistent
+13 elapsed weeks | Effort table | Effort table | Consistent
+Total effort | 46 dev-days | 47 dev-days | Intentional change; delta undocumented in v1.1
+Phase 0 effort | 4 dev-days | 5 dev-days | Intentional; matches the two added robustness items
+60+ verification checks in 5 suites | “Target of 60+” | Named counts 12+15+10+12+11 = 60 | Consistent; v1.1 is more precise
+Schema mapping coverage | 13 concern rows | 7 rows | Deliberate cut; two dropped rows are load-bearing (R6)
+Phase 4 generators | Audio + mind map + decks/guides, with acceptance | Body describes audio only | Internal contradiction in v1.1 (R5)
+24-row capability matrix referenced | Present as Table 5 | Pointer only, no matrix | Dangling reference (R1)
+[/TABLE]
+[Normal] The audit's summary reading: the numbers that describe the product (23 methods, 6 models, 7 modalities, 10 findings, 13 weeks) and the numbers that describe the plan (7 phases, 47 days, 60 checks) are sound in both versions. What the revision broke, it broke at the edges — an inventory row, a phase body, and the pointers to its own evidence — which is exactly the shape of a careful-but-hurried edit pass and exactly what the merge checklist repairs.
+[Heading 1] 9. Verdict and the v1.2 Merge Plan
+[Heading 2] 9.1 Which text becomes canonical
+[Normal] Adopt the v1.1 skeleton as canonical: the Section 0 thesis and success criteria, the inlined inventories, the renumbered sections, the phase additions, the five new operational sections and the 47-day estimate are all keepers, and reverting them would throw away the revision's real work. Re-import from v1.0: the capability matrix, architecture comparison and both figures (with continuous numbering so every finding can cite its evidence again), the per-phase task lists and acceptance criteria, the three Phase 4 generators, the six schema rows, the Brain OS weaknesses panel, the two capability inventories, the receipts and the live-vault metrics. Until that merge lands, v1.0 remains the document of record for anything that needs to be shown or audited, because v1.1 cannot stand alone. The merge is an editing task measured in hours, not an engineering task.
+[Heading 2] 9.2 The v1.2 merge checklist
+[Normal] Twelve items, in dependency order; P0 items block circulation of the merged document, P1 items block Phase 0 review sign-off, P2 items are polish.
+[Normal] Table 9: v1.2 merge checklist
+[TABLE]
+# | Action | Source | Priority
+1 | Reinstate the 24-row capability matrix, the 10-dimension architecture comparison and both figures inside §7 of the v1.1 skeleton | v1.0 §6.2–6.4, Figures 1–2 | P0
+2 | Renumber all tables and figures continuously; replace the two “see the original document” pointers with internal references | Both | P0
+3 | Fix the app inventory: restore Example External (27 apps, 11 categories) or correct every prose count to 26/10 — recommendation: restore | v1.0 Appendix A | P0
+4 | Restore per-phase task lists and acceptance criteria to Phases 1–6, merging the v1.1 additions into them | v1.0 §8.3–8.8 | P0
+5 | Restore the Phase 4 mind-map and deck/study-guide generators and their acceptance tests alongside the new audio detail | v1.0 §8.6 | P0
+6 | Restore the six dropped schema rows — Setting and App-registry at minimum; Users and derived-graph may stay out with a note | v1.0 Appendix C | P1
+7 | Restore the Brain OS weaknesses as a compressed six-bullet panel in §4 | v1.0 §3.8 | P1
+8 | Restore the Obsidian and NotebookLM capability inventories, or fold their key numbers and phase mappings into §5–6 prose | v1.0 Tables 3–4 | P1
+9 | Restore the verification receipts and the four dropped metrics rows (API routes, source lines, app HTML, live vault) to §3 | v1.0 §2.1–2.2 | P2
+10 | Re-add Phase 6 operations tasks (Dockerfile, compose, Caddyfile, /api/health) and its acceptance criteria, wired to the new §9.13 | v1.0 §8.8 | P1
+11 | Add a version change log (v1.0 → v1.1 → v1.2) documenting the 46 → 47 estimate revision and each merge item | New | P1
+12 | Re-add the estimate pacing basis and the bridge forward-compatibility note (future methods list) | v1.0 §8.9 / Appendix B | P2
+[/TABLE]
+[Heading 2] 9.3 Decision recommendation
+[Normal] The merge touches review text only. The Phase 0 work items are identical in both versions — the three-migration schema, the audit and jobs modules, the wiring into the note mutation paths — and v1.1's Phase 0 is strictly stronger, adding the bootstrap migration and the audit dead-drop that v1.0 lacked. Nothing in Sections 3 through 9 of this comparison changes what a Phase 0 engineer does on Monday morning.
+[Normal] The recommendation is therefore to decouple the decision from the document work: approve the phase order and the 47-dev-day estimate now; start Phase 0 immediately; run the v1.2 merge in parallel (items 1–5 first, roughly half a day of editing), and cut v1.2 before the Phase 0 review so the artifact in circulation is self-contained and factually clean. Two standing conventions should also start with Phase 0 regardless of the merge: one committed verify suite per phase, merged as it lands, and the gold-standard .md file round-tripping through the vault mirror as the standing acceptance test — both conventions are already common ground between the versions.
+[Heading 1] Appendix A: Master Change Register
+[Normal] The exhaustive diff behind Sections 4 through 8, in document order. Type codes: Added (new in v1.1), Changed (altered), Moved (relocated), Removed (deleted without replacement), Regression (damaging removal or alteration). R-numbers refer to the regression register in Section 6.
+[Normal] Table 10: Master change register, v1.0 to v1.1
+[TABLE]
+# | Area | v1.0 to v1.1 | Type
+1 | Document header | v1.0 internal → v1.1 internal, same date | Changed
+2 | Table of contents | 10 sections + 3 appendices → 13 sections (0–12) | Changed
+3 | Product thesis | One sentence in conclusions → new §0.1 with three lessons | Moved
+4 | Success criteria | — → §0.2 table, 10 measurable metrics | Added
+5 | Fourth lesson (from ourselves) | Standalone bullet → folded into conclusions | Removed
+6 | Scope and method | LOC-level audit detail → condensed to counts | Changed
+7 | Naming convention paragraph | Dropped (we/Brain OS, Yes-Partial-No scale) | Removed
+8 | Metrics table | 9 rows → 5 rows (routes, source lines, app HTML, live vault dropped) | Changed
+9 | Verification receipts | Byte-size artifacts and bus session cited → assertions only | Regression (R9)
+10 | App inventory (Appendix A) | 27 rows → inlined as §3.1.1 with 26 rows (Example External dropped) | Moved + Regression (R3)
+11 | Bridge inventory (Appendix B) | → inlined as §3.1.2; future-methods note dropped | Moved
+12 | Brain OS module LOC table | 10 rows → dropped | Removed (R8)
+13 | Brain OS pipeline + privacy | Two sections → merged §4.4 | Changed
+14 | Brain OS interop + quality | Two sections → merged §4.5 | Changed
+15 | Brain OS weaknesses | Six-weakness section → dropped | Regression (R7)
+16 | Obsidian capability inventory | 11-row table with phase mappings → feature list | Regression (R8)
+17 | NotebookLM capability inventory | 7-row table with source limits → feature list | Regression (R8)
+18 | Code-allocation figure | Figure 1 (measured LOC) → one sentence | Regression (R1, R2)
+19 | Capability matrix | 24-row Table 5 → pointer plus two scores | Regression (R1)
+20 | Capability radar | Figure 2 → pointer | Regression (R1, R2)
+21 | Architecture comparison | 10-dimension table → pointer | Regression (R1)
+22 | Findings register | F1–F10 kept; text tightened; F8 “Medium-High” → “Med-High” | Changed
+23 | Findings narrative emphasis | Two paragraphs (F1/F2 unity, F9 reframe) → folded into thesis | Changed
+24 | Blueprint principles | §8.1 → §9.1 | Moved
+25 | Schema mapping (Appendix C) | 13 rows → §9.1.1 with 7 rows (Setting, App-registry dropped) | Moved + Regression (R6)
+26 | Phase 0 scope | + bootstrap migration, + audit dead-drop with boot reconciliation; 4 → 5 days | Added
+27 | Phase 0 task list | Dropped (audit.ts, jobs.ts, worker handlers, mutation hooks) | Regression (R4)
+28 | Phase 1 scope | + three-way merge UI, chokidar watcher, .attachments/ sha256, 1,000-note <5 s criterion | Added
+29 | Phase 1 task list | Dropped (vault.ts, sync route, import route, editor chip, boot hook) | Regression (R4)
+30 | Phase 2 scope | + shell-hash-v1 spec, keyword-only fallback badge, golden smoke set, question cache policy | Added
+31 | Phase 2 task list | Dropped (embeddings.ts, retrieval.ts, search v2, wiki.ts, questions route) | Regression (R4)
+32 | Phase 3 scope | + configurable patterns, configurable fold window, redaction audit view | Added
+33 | Phase 3 task list | Dropped (capture-router.ts, capture.ts, capture route, Action banner, capture(text) bridge method) | Regression (R4)
+34 | Phase 4 scope | + Asset model, two-host script detail, 20k-word guardrail, output contracts | Added
+35 | Phase 4 generators | Mind map + decks/study guides dropped from body and acceptance | Regression (R5)
+36 | Phase 4 task list | Dropped (generator routes, generator panel, flashcard auto-deck, template seeds) | Regression (R4)
+37 | Phase 5 scope | + HTTP+SSE transport, clipper short-lived token, manifest mount refusal | Added
+38 | Phase 5 task list | Dropped (mcp_server.mjs path, clipper route, bookmarklet page, README section) | Regression (R4)
+39 | Phase 6 scope | + named suite counts (60 checks), GitHub Actions pipeline | Added
+40 | Phase 6 tasks | Dockerfile, compose, Caddyfile, /api/health and acceptance criteria | Regression (R10)
+41 | Effort estimate | 46 → 47 dev-days; pacing basis note dropped | Changed
+42 | Definition of done | Prose in §8.10 → replaced by §0.2 criteria table | Changed
+43 | Out of scope | Five items kept, tightened | Changed
+44 | Data migration plan | — → §9.11 (43 notes across Phases 0/1/3) | Added
+45 | UX principles | — → §9.12 | Added
+46 | Observability | — → §9.13 (traceId logs, /api/metrics, /api/errors) | Added
+47 | Rollback strategy | — → §9.14 (environment kill switches) | Added
+48 | Post-Phase-6 roadmap | — → §9.15 (five candidates incl. FTS5, neural embeddings) | Added
+49 | Risk register | 6 risks kept; mitigations tightened with phase anchors | Changed
+50 | Conclusions | Tightened; thesis relocated; five next steps kept | Changed
+51 | Sources | 8 → 7 items (Obsidian homepage and changelog merged) | Changed
+52 | Table and figure numbering | Continuous Table 1–12, Figures 1–2 → one numbered table, dangling pointers | Regression (R1)
+[/TABLE]
+[Heading 1] Sources and References
+[Normal] 1. Comparative Review and Implementation Blueprint, v1.0 — delivered DOCX and PDF artifacts, December 17, 2026 (31 rendered pages; 12 content tables; Figures 1–2; Appendices A–C). Extracted programmatically and machine-audited for this comparison.
+[Normal] 2. Comparative Review and Implementation Blueprint, v1.1 — revised draft text as supplied December 17, 2026 (13 sections; 8 tables; no figures; appendices inlined). Audited as supplied; all counts re-measured by script.
+[Normal] 3. Verification tooling for this comparison: document-structure extractor over the v1.0 DOCX (paragraphs, tables and image references in document order) and a count-audit pass over both texts (apps listed, tables, figures, dev-day sums, schema rows, suite check counts), December 17, 2026.
+[Normal] 4. Underlying sources cited identically by both versions: the OBA-ultimate working tree (Project Brain OS, cloned December 17, 2026); the Obsidian.md product homepage and v1.16.0 changelog; the Google NotebookLM product page and 2025 feature guides (Wonder Tools; Google student-features blog); and the Obsidian Shell internal worklog and live SQLite database.

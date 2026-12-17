@@ -1,0 +1,365 @@
+
+=== TABLE 1 (1 rows x 1 cols) ===
+P  R  O  D  U  C  T     E  N  G  I  N  E  E  R  I  N  G     R  E  V  I  E  W / Comparative Review and / Implementation Blueprint / The Obsidian Shell benchmarked against Project Brain OS (OBA-ultimate), Obsidian.md and Google NotebookLM / Subject: Obsidian Shell — AI-native notes workspace / Benchmarks: OBA-ultimate, Obsidian.md, NotebookLM / Prepared by: Z.ai Engineering / Date: December 17, 2026 (v1.0, internal) /  / Obsidian Shell                                        December 2026
+=== END TABLE 1 ===
+
+Table of Contents
+Note: This Table of Contents is generated via field codes. To ensure page number accuracy after editing, please right-click the TOC and select “Update Field”.
+[Heading 1] Executive Summary
+This report compares the Obsidian Shell — our in-house, AI-native note workspace built as an Obsidian-style shell hosting 27 mounted apps behind a 23-method postMessage bridge — against three reference points: the OBA-ultimate repository (Project Brain OS, a local-first knowledge capture and memory engine), the Obsidian.md desktop product, and Google NotebookLM. The review is based on a full working-tree audit of the OBA-ultimate clone dated December 17, 2026, a live audit of our own codebase and SQLite database, and the current public product surfaces of Obsidian and NotebookLM. Section 8 turns the findings into a concrete, file-level implementation blueprint.
+The headline verdict: our shell owns the broadest AI surface of the four — seven working modalities (vision, speech-to-text, text-to-speech, image generation, image editing, image search, video understanding) wired end-to-end through a single bridge — plus an app platform (CRUD app manager, ribbon pinning, command palette with recents, verified app-to-app message bus) that neither Brain OS nor NotebookLM has. However, its data foundation is the thinnest: 6 Prisma models with no revision history, no audit trail, no durable jobs, no on-disk note files, a full-table keyword scan for search, and zero lines of verification code, against Brain OS’s 2,955 lines of regression suites and 273 live checks.
+Project Brain OS is the strongest engineering substrate under review. Its v2.6 trust and control plane (append-only audit events, sha256-deduplicated asset ledger, durable job queue with leases and dead-letter handling, optimistic-concurrency revisions with 409 conflict detection), its zero-save capture pipeline with privacy redaction before persistence, and its two-way sync between SQLite and a real on-disk Obsidian-compatible vault are all directly portable ideas. Its weaknesses are the mirror image of ours: a capture-first interface with little authoring ergonomics, a deterministic hashed-embedding baseline rather than true semantic search, and repository hygiene issues (an uncurated upload/ directory with about 40 duplicated working files).
+Obsidian.md remains the benchmark for local-first authoring (plain Markdown files, links and graph, properties, Bases, a plugin ecosystem) and NotebookLM is the benchmark for source-grounded generation (citation-required answers, suggested questions, and one-click transformation of sources into audio overviews, mind maps, flashcards and study guides). Our app currently matches neither on those axes: answers are not citation-validated, generated artifacts are single-format, and notes cannot leave the database.
+The blueprint in Section 8 therefore recommends seven additive phases over roughly 13 elapsed weeks (about 46 agent-assisted dev-days) on the existing Next.js + Prisma stack, with no rewrite: Phase 0 installs the trust substrate (revisions, audit events, durable jobs); Phase 1 mirrors the vault to real .md files with two-way sync; Phase 2 upgrades search and the LLM Wiki into hybrid retrieval with citation-validated, refusal-capable grounded answers; Phase 3 adds a privacy-redacted capture pipeline with routing and dedup; Phase 4 builds NotebookLM-style generators (audio overviews, mind maps, auto-flashcards) on top of our existing AI routes; Phase 5 exposes the shell over MCP and a clipper; Phase 6 installs the verification culture (self-test, regression suites, CI, Docker). Executed in order, each phase de-risks the next.
+[Heading 1] 1. Scope, Method and Sources
+Four artifacts were examined. First, the OBA-ultimate repository (github.com/huri70459-png/OBA-ultimate) was cloned at shallow depth on December 17, 2026 and reviewed as a working tree: its Prisma schema (13 models), 26 engine modules under src/lib/brain (5,742 lines), 39 API route files (2,538 lines), UI components (5,289 lines), 10 verification suites (2,955 lines, 273 checks), documentation set (README, USER-GUIDE, OPERATIONS, DEPLOYMENT, API contracts), Docker and Caddy deployment, MCP server and Python desktop agent. Second, our own Obsidian Shell was audited on disk and in its live SQLite database: all 27 mounted apps, the bridge (bridge.js, 23 RPC methods), 20 API routes (614 lines), 6 Prisma models and the full worklog. Third, Obsidian.md was assessed from its product homepage and its public changelog (including the v1.16.0 release of December 2, 2026). Fourth, Google NotebookLM was assessed from its product page plus two independent 2025 feature guides (Wonder Tools, December 6, 2025; Google’s official student-features blog post).
+Lines-of-code figures were measured with wc -l on both working trees on December 17, 2026, and the code-allocation chart in Section 6 uses exactly those measurements. Two limitations apply. The OBA-ultimate application was not executed (its Python desktop agent and its on-disk vault cannot run in this sandbox), so behavioural claims about it rest on its committed regression suites, its documentation and code reading, not on live reproduction. Obsidian.md and NotebookLM are closed products: their feature inventories rest on public documentation, which reports capability, not implementation quality. Wherever this report assigns qualitative scores (Figure 2), it says so explicitly and ties every score back to the capability matrix in Section 6.2.
+Convention: throughout this report, “we/us” is the Obsidian Shell codebase; “Brain OS” is Project Brain OS (the OBA-ultimate repository); capability cells in matrices read Yes / Partial / No, with N/A where a dimension does not apply to a hosted product.
+[Heading 1] 2. Current-State Audit: The Obsidian Shell
+[Heading 2] 2.1 Architecture and Scale
+The Obsidian Shell is a single-route Next.js 16 application. A three-panel Obsidian-style interface (ribbon with pinned apps, file explorer with folders and bookmarks, tabbed editor with reading and live-preview modes, graph view, quick switcher, command palette) hosts notes in Prisma-backed SQLite, and mounts external apps as sandboxed iframes. Each iframe includes public/apps/bridge.js and talks to the shell through a JSON-RPC-style postMessage protocol; the shell currently exposes 23 RPC methods, from note CRUD (openNote, getNote, saveNote, createNote) through wiki operations (ingestWiki, queryWiki, auditWiki) to AI calls (describeImage, transcribeAudio, generateImage, searchImages, editImage, speak, understandVideo) and app-bus methods (sendToApp, broadcast, listOpenApps). Seven server routes under /src/app/api (vision, ASR, image generate/edit/search, TTS, video) implement the AI modalities server-side through z-ai-web-dev-sdk.
+Table 1: Obsidian Shell metrics, measured on disk and in SQLite, December 17, 2026
+
+=== TABLE 2 (10 rows x 2 cols) ===
+Metric | Value
+Mounted apps / categories | 27 apps across 11 categories (ai 7, productivity 7, knowledge 3, utility 3, six others 1 each)
+Bridge RPC methods | 23 (+ on/emit event protocol, per-method 30 s timeout)
+AI modalities wired end-to-end | 7: VLM, ASR, TTS, image generation, image editing, web image search, video understanding
+API routes (server) | 20 route.ts files, 614 lines
+Prisma models | 6: Folder, Note, Bookmark, WikiSource, Setting, App
+Source code (TS/TSX, src/) | 11,135 lines — engine libs 1,579, shell components 3,268, remainder shared UI
+Mounted app HTML/JS (public/apps) | 4,718 lines across 27 apps + bridge.js
+Verification code | 0 lines (no test or verification suite)
+Live vault content | 43 notes, 6 folders, 27 registered apps, 1 ingested wiki source
+=== END TABLE 2 ===
+
+[Heading 2] 2.2 What the Shell Does Well
+First, AI breadth is real, not aspirational. All seven modalities have been exercised against the live SDK and produced artifacts: the worklog records a 288,448-byte WAV from the TTS route (a real 216 KB audio file), a 137 KB generated JPEG from the image-generation route, and three genuine web image-search results with captions and hosted URLs from the image-search CLI. Read Aloud plays synthesized speech in-app; Image to Note describes uploaded pictures and files the description as a note; Video Understanding runs a vision-language model against a public video URL and saves the analysis. None of the three comparators covers seven modalities: Obsidian has none in core, NotebookLM covers text, vision-adjacent extraction, audio and video through its source pipeline, and Brain OS stops at text analysis plus screenshot OCR.
+Second, the app platform works as a platform. Apps are rows in the App model, manageable at runtime through the app-manager modal (create, edit, delete, enable/disable, reorder), launchable from the command palette with recently-used tracking, pinnable to the ribbon, and able to message each other through the shell bus — the worklog records a verification with two Echo Bridge and two Whiteboard instances open simultaneously, bidirectional sendToApp delivery, and correct bus cleanup on tab close. Panes stay mounted in the background when their tab is inactive, which is what makes the bus reliable.
+Third, the LLM Wiki closes its loop. ingestWiki fetches a URL, compiles a link-rich evergreen note, and registers a WikiSource; queryWiki answers questions from the vault with wiki-link citations; auditWiki finds orphans and suggests links. Fourth, the shell looks and behaves like Obsidian: dark three-panel layout, tab strip, graph view, quick switcher, bookmarks, per-note properties and tags — enough fidelity that muscle memory transfers.
+[Heading 2] 2.3 Honest Limits of the Current Shell
+The limits are concentrated in the data layer, and they compound each other. Search is the clearest example: /api/search loads every markdown note into memory and scores title and content with fixed weights (exact title 100, title prefix 50, title contains 20, body contains 10), returning the top 50. There is no index, no ranking signals beyond the substring, and no semantic tier at all — a query phrased differently from the note wording simply misses.
+[List Paragraph] Notes exist only as database rows: there is no on-disk .md mirror, no folder export, no way to open the vault in another editor.
+[List Paragraph] No version history: saving overwrites content; there are no revisions, no conflict detection, no audit trail of who changed what.
+[List Paragraph] No durable jobs: wiki ingest and AI calls run inline in the request; a failure loses the work and nothing retries it.
+[List Paragraph] No privacy gate: content flows from any mounted iframe through saveNote into SQLite unredacted; secrets pasted into Quick Capture persist verbatim.
+[List Paragraph] No verification culture: zero test code, so each new app risks silent regressions across the bridge contract.
+[List Paragraph] No external interop: nothing outside the browser can list notes or trigger an ingest — no MCP server, no clipper, no CLI.
+None of these are architectural dead ends. They are missing tables, missing modules and missing scripts — precisely what the blueprint in Section 8 adds, in dependency order, without touching the working app platform.
+[Heading 1] 3. Code Review: OBA-ultimate (Project Brain OS)
+[Heading 2] 3.1 Identity and Lineage
+Project Brain OS presents itself as a local-first universal knowledge capture, memory and execution system — a single workspace that watches what a developer does, remembers what mattered, and hands verified context back to any AI agent. It is a faithful TypeScript port of an earlier Python engine (the repository still carries sqlite_store.py, brain_api.py, capture_pipeline.py and desktop_agent.py in its upload/ directory as reference material, and module comments cite Python parity throughout). The engine reached v2.6 across a disciplined sequence of audited upgrades: v2.1 dedup folding, v2.2 runtime settings, v2.5 privacy guard, vision OCR, closed-loop fix verification and MCP, and v2.6 a boundary-hardening plus trust-and-control plane.
+[Heading 2] 3.2 Engine Architecture
+The engine lives in 26 modules under src/lib/brain (5,742 lines), persisted through 13 Prisma models and served by 39 API routes. The dominant object is the Item (note, terminal output, screenshot or clip) attached to a Project, with Decision and GraphEdge models forming a knowledge graph and Action rows tracking fix lifecycles. Memory is layered: Tier 1 is a rolling summary per project (re-compressed on every capture, budgeted to about 2,500 tokens), Tier 2 the decision graph, Tier 3 relevant-evidence retrieval; a compression daemon folds captures into 90-minute session blocks with idempotency keys, and health scoring only counts verified fixes.
+Table 2: Largest Brain OS engine modules (wc -l, December 17, 2026)
+
+=== TABLE 3 (11 rows x 3 cols) ===
+Module | LOC | Responsibility
+store.ts | 1,179 | SQLite persistence, atomic vault writer (tmp+rename), hybrid search, health engine, disk-sync and vault-sync reconciliation
+compressor.ts | 711 | Tier-1 rolling memory; session rollup into 90-minute blocks; deterministic idempotency; health and gap persistence
+llm-bridge.ts | 569 | Provider abstraction: offline mode, Ollama, OpenAI-compatible endpoints; streaming NDJSON
+selftest.ts | 380 | In-app end-to-end diagnostics surfaced as the Self-Test workflow
+ingest.ts | 204 | Single shared enrichment gate (privacy, OCR, hash, ledger) that UI, MCP and desktop agent must pass through
+jobs.ts | 201 | Durable queue on CaptureJob: worker leases, run-after scheduling, exponential backoff, dead-letter, stale-lease reclaim
+grounded.ts | 171 | Evidence-grounded chat answers with explicit sources and an offline badge when no backend is configured
+embeddings.ts | 164 | brain-hash-v1: 256-dim deterministic hashed features, cosine similarity, L2-normalized vectors in a sidecar table
+pipeline.ts | 153 | Zero-save capture orchestration: route, dedup-fold, analyze, save, graph
+16 further modules | 1,686 | Router scoring, analyzer, vision OCR, dedup, privacy redactor, audit writers, capture schema gate, action verifier, asset ledger, provenance, model routing, project scanner, settings, seed, types, chat records
+=== END TABLE 3 ===
+
+[Heading 2] 3.3 The Trust and Control Plane
+This is the part of Brain OS most worth stealing, because it is the part our shell lacks entirely. Every state-changing operation rides on an auditable substrate: an append-only BrainAuditEvent table records actor, event type and structured details, and the writers are deliberately never-throw so auditing cannot break the operation it observes. Screenshot assets are stored once with sha256 identity — re-posting the same bytes reuses the file and its OCR result instead of duplicating them, and asset rows outlive note deletion so visual evidence survives cleanup. A generic CaptureJob table carries any job kind (capture, OCR, embed, vault reconcile, project compress) with leases, exponential backoff and a dead-letter state, so every failure stays visible and retryable. Item edits are guarded by optimistic concurrency: a PATCH with a stale hash returns 409, and every content change snapshots the previous text into ItemRevision for audit and conflict detection. Derived artifacts must embed serialized provenance source references (item ids plus text spans), so the question of which items supported a summary always has an answer.
+[Heading 2] 3.4 The Capture Pipeline
+Zero-save capture is the product’s signature flow, and pipeline.ts shows clean engineering: the router scores candidate projects from title, slug, keyword and git-remote fingerprints with a confidence value, and low-confidence captures fall to the Inbox; MCP or desktop-agent callers may force a project, which sets confidence to 1.0 with an explicit reason. Exact duplicates within a tunable 36-hour window fold into the existing item (occurrence count incremented, no new row) and the user is told so. The analyzer extracts fixes (for example a ModuleNotFound error and its suggested command), decisions and entities; suggested fixes are materialized as Action rows that walk detected, suggested, attempted, verified or failed — health scoring counts only verified fixes, and VERIFIED_BY edges are written into the graph. That closed loop (a suggestion is not a resolution until the user verifies it) is the most product-honest feature in any of the four systems reviewed here.
+[Heading 2] 3.5 Privacy Engineering
+Privacy is enforced as a pipeline stage, not a policy. Sensitive contexts (password managers, private browsing windows, .env files, keychains) are blocked outright with HTTP 422; secret patterns (API key prefixes, Bearer headers, PEM blocks, environment assignments) are redacted before anything persists, at every entrypoint — the UI route, the MCP tool and the desktop agent all pass through the same ingest gate, so none can bypass redaction. Redactions are counted and stamped into item metadata alongside a content hash. For a system designed to absorb terminal output and screenshots, this is the correct default posture, and it is one our Quick Capture currently lacks.
+[Heading 2] 3.6 Interoperability: MCP, Desktop Agent, Two-Way Vault
+Brain OS treats the workspace as something other programs participate in. A JSON-RPC 2.0 stdio MCP server (scripts/mcp_server.mjs) exposes six tools so any MCP-capable client can capture, list, search and resolve context against the running workspace, authenticated by a dedicated ingest token. A stdlib-only Python desktop agent watches the clipboard, takes screenshots, runs them through the same OCR pipeline, and spools failed uploads as JSONL for offline retry — a thoughtful touch for a tool that lives on developer machines. Most importantly for us, the vault is a real directory of Obsidian-compatible .md files: every item is written atomically (tmp file plus rename), carries a durable vaultSyncStatus (pending, synced, failed), stuck rows are reconciled against the filesystem once per boot, and edits made on disk in Obsidian or VS Code flow back into SQLite. Brain OS is therefore not merely Obsidian-compatible in file format — it is a two-way peer of Obsidian as a writing tool.
+[Heading 2] 3.7 Quality Engineering
+The repository carries ten committed verification suites (2,955 lines, 273 checks) runnable with npm run test against a live server, covering blueprint conformance, each upgrade generation, enterprise features, operations, realtime, v2.5 behavior and a trust-plane suite for the audit trail, asset dedup and queue mechanics; CI runs generate, lint, type-check and build on every push. The README also states its search maturity honestly: text search is Prisma contains plus custom scoring, semantic search is deterministic hashed features — deliberately not FTS5/BM25 and not a neural embedding model, with both flagged as roadmap items behind a feature-flag plan. That kind of self-assessment (stating what a system is not) is rare, and it is the right way to manage expectations about retrieval quality.
+[Heading 2] 3.8 Weaknesses and Risks
+The review also surfaced genuine weaknesses, in descending importance. The authoring experience is thin: the interface is organized around captured evidence (vault views, timelines, dashboards) rather than around writing, so the product competes with Obsidian on the axis it is weakest on. Retrieval is a known baseline: hashed-feature vectors cap semantic quality, and without FTS5 the keyword half is a scan — the team says so themselves. The graph is modest (one GraphEdge table rendered as an SVG bipartite layout) next to Obsidian’s interactive force-directed graph. The homemade auth stack (scrypt password hashing, HMAC-SHA256 JWT in an httpOnly cookie, RBAC roles, PIN unlock, recovery codes) is competently done but is real security surface that a local-first tool would not otherwise need to own. The optional socket.io realtime relay adds an operational dependency for presence and typing indicators. Finally, repository hygiene is weak: upload/ holds about forty loose working files with numbered duplicates (brain_api (5).py, README (16).md, four copies of the design doc), and designplan.md embeds an unresolved external audit note stating that verification scores could not be reproduced from the public repository — noise that undermines an otherwise disciplined project.
+[Heading 2] 3.9 Verdict
+Project Brain OS is the best-engineered foundation under review and the clearest source of borrowable patterns. Its trust plane, capture pipeline, privacy gate and two-way vault are each directly portable to our stack (identical: Next.js 16, React 19, Prisma, SQLite, Tailwind). Its product shape — capture-first, evidence-centric — is the opposite of ours, which is exactly why the two systems are complementary: we have the authoring shell and the AI surface; it has the memory engine and the trust substrate. The blueprint in Section 8 is, at its core, a plan to port Brain OS’s substrate into our shell while keeping our platform advantages.
+[Heading 1] 4. Product Baseline: Obsidian.md
+[Heading 2] 4.1 Feature Inventory
+Obsidian is the reference product for local-first note-taking, and its homepage states the philosophy plainly: notes are plain-text Markdown files stored privately on the device, offline-first, in an open format with no lock-in. Around that core sits the feature set summarized in Table 3, drawn from the product homepage and the public changelog current to the v1.16.0 desktop/mobile releases of December 2026.
+Table 3: Obsidian.md capability inventory and what each means for the Obsidian Shell
+
+=== TABLE 4 (12 rows x 3 cols) ===
+Obsidian capability | What it is | Implication for our shell
+Markdown vault as files | Notes are local .md files in a folder the user owns; any editor can open them | The single biggest gap we must close (blueprint Phase 1)
+Links, backlinks, graph | Wiki links create automatic backlinks; graph view visualizes relationships | We already ship link parsing, backlinks and a graph view; keep and deepen
+Tags and properties | Frontmatter properties power search and structured data | We have tags + a properties field; a Bases-like query layer is the next step
+Bases | Separate .base files that query the vault as database views (cards, tables, boards) | A lightweight Bases equivalent over our App/Note models is a fast follower
+Canvas | Infinite space to research, brainstorm and diagram | Our Live Canvas and Whiteboard apps partially cover this today
+Plugin ecosystem | Thousands of community plugins, open API, themes; core plugins toggle independently | Our mounted-app registry is the analogue; an SDK and manifest would harden it
+Web Clipper + CLI | Browser extension for clippings; command-line interface | A clipper entrypoint is cheap for us (Phase 5); we already have a URL-ingesting wiki
+Sync (paid) | End-to-end encrypted sync with one-year version history per note, selective sync, shared vaults | We do not need the service, but we do need the version-history pattern (Phase 0)
+Publish (paid) | Turn notes into hosted sites with themes and custom domains | Explicitly out of scope for our local-first shell
+Mobile | iOS and Android apps; v1.16.0 shipped a native mobile interface and Markdown Gamepad | Our responsive web shell covers mobile browsers at Partial fidelity
+Free core | No restrictions on the free version; paid services fund the business | Our positioning can mirror this: free local-first core
+=== END TABLE 4 ===
+
+[Heading 2] 4.2 What Obsidian Teaches Us
+Three lessons matter more than any single feature. First, files are the moat: because every note is a real file, Obsidian gains an entire ecosystem of tools (editors, git, sync services, scripts) for free, and users trust it with decades of knowledge. Our database-only vault forfeits that trust and that ecosystem, which is why Phase 1 of the blueprint mirrors every note to disk with two-way sync rather than adding yet another view. Second, the plugin boundary made the product: Obsidian’s decision to expose a stable internal API let a thousand community developers do the long tail of features. Our iframe bridge and app registry are the same bet made earlier in our lifecycle; hardening the contract (versioned manifest, per-app permission allowlist) costs little and protects the platform as the app count grows. Third, editor craft compounds: live preview, properties rendering, link autocompletes and keyboard-first flows are why users stay. Our reading and editing modes are functional, not yet excellent; the blueprint deliberately spends no phase on cosmetics, but flags editor polish as a standing workstream after Phase 4.
+[Heading 1] 5. Product Baseline: Google NotebookLM
+[Heading 2] 5.1 Feature Inventory
+NotebookLM (now presented as Gemini Notebook) is a research and thinking partner “grounded in the information you trust”: notebooks hold sources, and everything the product does is derived from those sources with citations. Its homepage pitches turning files into slide decks, brainstorms into mind maps, and textbooks into audio or video overviews. Table 4 consolidates the capability set from the product page and two 2025 feature guides (Wonder Tools; Google’s student-features post).
+Table 4: NotebookLM capability inventory and what each means for the Obsidian Shell
+
+=== TABLE 5 (8 rows x 3 cols) ===
+NotebookLM capability | What it is | Implication for our shell
+Source-grounded notebooks | Up to 50 sources per notebook free (300 on the $20/month Pro tier); Google Drive files, PDFs, images incl. handwritten, Word, YouTube links, audio/video with transcript extraction, URLs; per-source limit 200 MB / 500,000 words | Our WikiSource model is the seed of this; per-note source registries and span-level citations upgrade it (Phase 2)
+Source discovery | Fast Research surfaces ~10 candidate sources in under 30 s; Deep Research gathers more (20/day Pro, 10/month free) | Lower priority for a local shell; our image-search and wiki ingest cover adjacent needs
+Grounded chat | Questions answered only from the notebook’s sources, with inline citations to specific passages | The exact behaviour our queryWiki must adopt: retrieval, citation validation, and refusal when evidence is insufficient (Phase 2)
+Suggested questions | After sources are added, the system proposes questions derived from them | A cheap, high-leverage engagement loop to add to note and folder views (Phase 2)
+Semantic search | Natural-language queries understood beyond exact keywords (abstract queries such as moments of anger) | Confirms the Phase 2 hybrid-search upgrade is table stakes
+Multi-format generation | Audio Overviews (two-host podcast style), Video Overviews, mind maps, slide decks, infographics, reports, flashcards, quizzes, study guides | Our AI routes already have the raw machinery (TTS, LLM, image generation); Phase 4 turns them into one-click generators
+Collaboration and publishing | Viewer/editor invitations like Google Docs; public notebook publishing | Out of scope for local-first; noted as a deliberate non-goal
+=== END TABLE 5 ===
+
+[Heading 2] 5.2 What NotebookLM Teaches Us
+NotebookLM’s lesson is focus. Every capability is an answer to one question — “what do my sources say?” — and every output is traceable to them, which is why the product can generate a podcast about a textbook without becoming a hallucination machine. Our equivalent focus question is “what does my vault say?”, and today our LLM Wiki answers it only loosely: queryWiki passes retrieved notes to the model, but nothing validates that each cited wiki link actually supports the sentence next to it, and nothing stops an answer when the vault genuinely does not contain the evidence. The second lesson is that transformations are the product: users do not want chat, they want flashcards for Friday’s exam. Our seven AI modalities are currently seven dead-end apps; Phase 4 re-wires them as one-click transformations of existing notes (a note becomes a spoken overview, a mind map, a flashcard deck), which is a product pivot worth more than any single new app.
+[Heading 1] 6. Comparative Analysis
+[Heading 2] 6.1 Where the Code Actually Went
+The two buildable systems under review have almost identical total size but radically different allocation: our shell spends its code on interface and mounted apps, Brain OS spends its code on engine and verification. The numbers in Figure 1 were measured with wc -l on both working trees on December 17, 2026 and are exact, not estimates.
+[IMAGE #1]
+Figure 1: Code allocation by layer, measured lines of code (December 17, 2026). The two systems are the same total scale (~11.5k TS/TSX) but allocate it in opposite directions.
+Three observations follow. Our 4,718 lines of mounted app HTML are client payloads — the actual product breadth of 27 apps — while Brain OS has none, because its interface is a single workspace page. Its 6,785 engine lines against our 1,579 is the trust-and-memory gap quantified: everything Section 3 described (queue, audit, privacy, compression, grounding) lives in that difference. And its 2,955 verification lines against our zero is the single most portable number in this report — the suites are committed scripts that we could adapt, not folklore.
+[Heading 2] 6.2 Capability Matrix
+Table 5 compares the four systems across 24 capabilities. The two consumer products are assessed on observable behaviour only; N/A marks capabilities that do not apply to a hosted or closed product. The matrix is the evidence base for the qualitative radar in Figure 2 and for every finding in Section 7.
+Table 5: Capability matrix — Obsidian Shell vs Project Brain OS vs Obsidian.md vs NotebookLM
+
+=== TABLE 6 (25 rows x 5 cols) ===
+Capability | Shell (ours) | Brain OS | Obsidian | NotebookLM
+Markdown editing + live preview | Yes | Partial (evidence editor) | Yes | No
+Wiki links + backlinks | Yes | No | Yes | No
+Graph visualization | Yes | Partial (bipartite graph) | Yes | No
+Tags + note properties | Yes | Partial (JSON metadata) | Yes (+ Bases) | No
+Local .md files on disk | No | Yes (two-way sync) | Yes | No (cloud)
+Note version history | No | Yes (revisions + 409) | Yes (Sync, 1 year) | No
+Append-only audit trail | No | Yes | No
+Durable job queue with retries | No | Yes (leases, backoff) | No
+AI text generation (compile/answer) | Yes (LLM Wiki) | Partial (analyzer, grounded chat) | No (community plugins) | Yes
+Grounded answers with validated citations | Partial (wiki links, unvalidated) | Yes | No | Yes
+Refusal when evidence is insufficient | No | Yes (offline badge, evidence list) | N/A | Yes
+Semantic / hybrid search | No (keyword scan) | Partial (hash-vector hybrid, self-declared baseline) | Partial (built-in search) | Yes (NL queries)
+Suggested questions from content | No | Yes
+AI vision (VLM / OCR) | Yes (describeImage) | Yes (screenshot OCR) | No | Partial (images incl. handwritten)
+Speech-to-text | Yes | No | Partial (audio/video transcripts)
+Text-to-speech / audio overview | Yes (Read Aloud) | No | Yes (Audio Overviews)
+Image generation / editing | Yes | No
+Web image search | Yes | No
+Video understanding | Yes | No | Yes (video sources)
+Zero-save capture with routing + dedup | Partial (Quick Capture app) | Yes (router, 36 h folding) | Partial (Web Clipper) | Partial (source upload)
+Privacy redaction before persistence | No | Yes (422 blocks + secret redaction) | N/A (local) | No (cloud trust)
+Extensibility platform | Partial (27-app registry + bridge) | Partial (MCP + desktop agent) | Yes (plugins, API, themes) | No
+External interop (MCP / agent / CLI) | No | Yes (MCP server, ingest token) | Partial (CLI, URI handler) | Partial (public notebooks)
+Regression / verification suites | No | Yes (10 suites, 273 checks) | N/A
+=== END TABLE 6 ===
+
+[Heading 2] 6.3 Capability Profile
+Figure 2 condenses the matrix into eight dimensions with qualitative scores assigned by this review (0 = absent, 5 = best in class). The scores are judgments, and each traces back to a row of Table 5: for example, our Trust & auditability score of 1 reflects no revisions, no audit events and no queue (matrix rows 6-8), while our AI modality breadth score of 5 reflects seven working modalities (rows 14-19).
+[IMAGE #2]
+Figure 2: Qualitative capability assessment (0-5), assigned by this review from the evidence in Table 5. Consumer products are scored only on observable behaviour.
+The picture is of two complementary halves: our polygon is strong exactly where Brain OS is weak (AI breadth, authoring UX, extensibility surface) and weak exactly where it is strong (trust, local-first storage, capture pipeline). NotebookLM’s profile shows what the merged shape should look like on the grounding and outputs axes — and both Obsidian and NotebookLM confirm that authoring UX and multi-format generation are where user value concentrates after the foundation is fixed.
+[Heading 2] 6.4 Architecture Comparison
+Table 6 compares the four systems structurally. The rows that decide our roadmap are persistence (rows 2-3), trust (row 7) and quality (row 9), because they determine whether the shell can absorb the rest without rework.
+Table 6: Architecture comparison
+
+=== TABLE 7 (11 rows x 5 cols) ===
+Dimension | Obsidian Shell | Project Brain OS | Obsidian.md | NotebookLM
+Runtime / stack | Next.js 16 App Router, React 19, Bun dev server, browser only | Next.js 16 App Router, React 19, Docker + Caddy deploy | Electron desktop + native mobile apps | Hosted Google service
+Persistence | Prisma + SQLite (db/custom.db), 6 models | Prisma + SQLite + on-disk .md vault, 13 models | Plain .md files on disk | Google cloud storage
+AI backend | z-ai-web-dev-sdk: 7 modalities, 7 server routes | Deterministic offline core; optional Ollama / OpenAI-compatible | None in core | Gemini models
+App / extensibility model | 27 iframe apps + 23-method postMessage bridge; runtime CRUD app manager | Single workspace; MCP tools + Python desktop agent | Plugin API + themes + community store | None
+Trust features | None | Audit events, sha256 assets, durable jobs, revisions + 409, provenance | Sync version history (paid) | Citations to sources
+Interoperability | postMessage bridge (in-app only) | MCP stdio server (6 tools), ingest token, JSONL spool agent | CLI, URI handler, Web Clipper | Sharing + public notebooks
+Quality engineering | None (0 test LOC) | 10 suites, 273 checks, CI gate on push/PR | Not observable
+Auth | None (single-user local) | scrypt + HMAC JWT cookie, RBAC, PIN, recovery code | None required (local files) | Google accounts
+Internationalization | None | EN + Chinese UI dictionaries | Many languages
+Licensing / cost | Internal project, no cost | Open repo, self-hosted | Free core; paid Sync/Publish | Free tier; Pro via Google AI Pro ($20/month)
+=== END TABLE 7 ===
+
+[Heading 2] 6.5 What Each System Teaches, in One Line Each
+[List Paragraph] From Brain OS: earn trust in the data layer — audit everything, version everything, retry everything, redact before persisting.
+[List Paragraph] From Obsidian: be a file format first and an application second; let the ecosystem do the long tail.
+[List Paragraph] From NotebookLM: ground every generation in sources with validated citations, and ship transformations (audio, mind maps, flashcards), not chat.
+[List Paragraph] From ourselves: the mounted-app platform and the seven AI modalities are the assets the merged system keeps — they are what none of the three references has.
+Reading note: sections 7-8 build directly on this comparison — every finding cites the matrix row or table that evidences it, and every blueprint phase traces to at least one finding.
+[Heading 1] 7. Gap Analysis: Ten Key Findings
+The comparison yields ten findings, ordered by the damage they do to the product’s core promise (a durable, AI-native second brain). Severity reflects the risk of leaving the gap unaddressed rather than the difficulty of fixing it; the exposure column names the comparator that makes the gap visible. Every blueprint task in Section 8 traces back to at least one finding ID.
+Table 7: Findings register
+
+=== TABLE 8 (11 rows x 4 cols) ===
+ID | Finding | Severity | Exposed by
+F1 | No trust substrate: no revisions, no audit trail, no durable job queue — AI writes to the vault are unverifiable and unrecoverable | Critical | Brain OS
+F2 | Notes exist only as DB rows: no on-disk .md files, no import/export, no interop with real editors | Critical | Obsidian + Brain OS
+F3 | AI answers are not citation-validated and cannot refuse: queryWiki can assert things the vault does not support | High | NotebookLM + Brain OS
+F4 | Search is a full-table keyword scan (fixed substring weights, no index, no semantic tier) | High | Brain OS + NotebookLM
+F5 | No capture pipeline: no routing, no dedup, no privacy redaction before persistence | High | Brain OS
+F6 | Zero verification culture: 0 lines of tests vs Brain OS’s 273-check committed board | High | Brain OS
+F7 | No external interop: nothing outside the browser can read or write the vault (no MCP, no clipper, no API surface) | Medium | Brain OS + Obsidian
+F8 | No version history or conflict detection on notes (saves overwrite silently) | Medium-High | Obsidian Sync + Brain OS
+F9 | AI outputs are single-format dead ends: seven modalities exist as separate apps, not as one-click transformations of sources | Medium | NotebookLM
+F10 | No operations story: no health endpoint, no self-test, no packaging, no deployment recipe | Medium | Brain OS
+=== END TABLE 8 ===
+
+Two findings deserve narrative emphasis. F1 and F2 are the same finding at two layers — the vault is neither trustworthy (no history) nor portable (no files), which together mean a user’s knowledge cannot be verified, recovered, or taken elsewhere. This is the difference between a demo and a brain, and it is why Phases 0 and 1 lead the roadmap. F9 reframes our biggest asset: the seven AI modalities were built as apps, but NotebookLM’s lesson is that value concentrates in transformations of a source — the same machinery, reoriented from “run an app, paste something in” to “take this note and make audio, a mind map, and flashcards from it”. Phase 4 is deliberately cheap because the machinery already exists; it rewires intent, not code, around existing routes.
+Findings F3 and F4 define the quality bar for AI answers. NotebookLM’s entire product depends on never asserting what sources do not support; Brain OS demonstrates the implementation pattern (evidence wrapped as untrusted data, required citations, validation against source spans, explicit refusal with an offline badge). Our queryWiki currently retrieves notes and asks the model to cite wiki links, but nothing checks that a citation covers the claim beside it, and nothing stops a confident answer on an empty vault. The grounded-answer upgrade in Phase 2 — retrieval, span-validated citations, refusal — is what turns the LLM Wiki from a party trick into a research tool.
+[Heading 1] 8. Implementation Blueprint
+[Heading 2] 8.1 Guiding Principles and Target Architecture
+The blueprint is governed by five principles. Additive, not rewrite: every phase is new tables, new modules and new routes on the existing Next.js 16 + Prisma + bridge architecture; no mounted app is redeveloped. Trust before intelligence: the data substrate (Phase 0) lands before any AI upgrade (Phase 2 onward), because grounded answers that cannot be audited or recovered are worthless. Files as the interface: once Phase 1 lands, .md files on disk are the truth and the database is the index — the Obsidian lesson. Ground everything: every generation cites note ids and text spans, and refuses when evidence is thin — the NotebookLM lesson. Steal proven designs: queue, audit, redaction, revision and provenance follow Brain OS’s committed, battle-tested shapes (leases + backoff + dead-letter; never-throw audit writers; redact-before-persist at a single shared gate) rather than novel designs.
+Target architecture after Phase 6: the shell remains the interface; a vault engine (files, revisions, audit, jobs) sits under it; a retrieval layer (hybrid search + embeddings) feeds both the command palette and the grounded-answer service; generators compose existing AI routes over notes; and an MCP server exposes the whole thing to external agents. The app registry and bridge stay untouched at the contract level — only bridge.js grows new optional methods behind a version check.
+[Heading 2] 8.2 Phase 0 — Trust Substrate (Week 1, ~4 dev-days, fixes F1, F8)
+Install the Brain OS trust plane, adapted to our models. Schema: add NoteRevision (previous content + hash, source: editor/disk, created timestamp), AuditEvent (actor, event type, entity id, details JSON, append-only) and JobQueue (kind, payload, status, attempts, maxAttempts, runAfter, lockedAt/By, lastError — generic queue, capture-idempotency later in Phase 3). Engine: src/lib/audit.ts with never-throw writers; src/lib/jobs.ts with leases, exponential backoff and dead-letter. Wire audit + revision into the existing note mutation paths so nothing else changes.
+[List Paragraph] Tasks: prisma/schema.prisma + db push; src/lib/audit.ts; src/lib/jobs.ts + src/lib/job-worker.ts (registered handlers: REINDEX_FOLDER, SYNC_VAULT); POST /api/jobs (action: enqueue|drain); hook saveNote/createNote/deleteNote and ingestWiki to write audit events and revisions.
+[List Paragraph] Acceptance: every note save writes exactly one revision row and one audit event; a failed job retries with visible backoff and reaches dead-letter after max attempts; type-check + lint clean.
+[Heading 2] 8.3 Phase 1 — Local-First Vault (Weeks 2-3, ~6 dev-days, fixes F2)
+Mirror the vault to disk with two-way sync, following Brain OS’s atomic-writer pattern. Add VAULT_ROOT to .env; src/lib/vault.ts renders Note to a .md file (YAML frontmatter from tags/properties, wiki-link bodies preserved), writes via tmp-file + rename, and mirrors deletes. Notes gain a vaultSyncStatus field (pending/synced/failed) with a boot reconciliation pass and a manual /api/vault/sync trigger. The import side walks an existing .md folder into notes (folders become Folder rows, frontmatter becomes tags/properties). Export is the same mirror read backwards — trivial once files exist.
+[List Paragraph] Tasks: src/lib/vault.ts (writeNoteFile, readNoteFile, reconcileVault); src/app/api/vault/sync/route.ts; src/app/api/vault/import/route.ts; editor status chip (synced/pending/failed) in editor-pane.tsx; boot reconciliation hooked into the app layout.
+[List Paragraph] Acceptance: editing a note in the shell updates the .md file on disk within one save; editing the .md in VS Code and pressing Sync updates the DB row (revision recorded, source: disk-sync); a folder of 100 external .md files imports with tags and links intact.
+[Heading 2] 8.4 Phase 2 — Grounded AI Over the Vault (Weeks 3-5, ~8 dev-days, fixes F3, F4)
+Replace the keyword scan with hybrid retrieval, and make queryWiki citation-honest. Retrieval: src/lib/embeddings.ts (deterministic hashed-vector baseline, model tag shell-hash-v1, a NoteVector sidecar table) plus a RRF fusion of keyword score, cosine similarity and recency in /api/search v2 — the same three signals Brain OS fuses, and deliberately behind a provider flag so a neural embedding model can drop in later. Grounding: rewrite queryWiki to retrieve top-k evidence chunks, wrap them as untrusted data, require answers to cite [note-id + span], validate each citation against the retrieved spans, and refuse with an evidence-list response when no chunk scores above threshold (NotebookLM’s contract; Brain OS’s offline-badge pattern). Add suggested questions: a cheap LLM pass per note/folder, cached in note metadata, surfaced in the editor and right sidebar.
+[List Paragraph] Tasks: src/lib/embeddings.ts; src/lib/retrieval.ts (RRF hybrid); /api/search v2 with mode=keyword|semantic|hybrid; src/lib/wiki.ts grounding rewrite; src/app/api/questions/route.ts (suggested questions, cached); command-palette.tsx to surface hybrid results.
+[List Paragraph] Acceptance: a 10-query smoke set answers only from the retrieved notes with valid citations; a question the vault cannot support returns a refusal with the closest evidence list; hybrid mode beats keyword-only on the smoke set; suggested questions render within a second from cache.
+[Heading 2] 8.5 Phase 3 — Capture and Memory Engine (Weeks 5-7, ~8 dev-days, fixes F5)
+Port the capture pipeline, scoped to our model. src/lib/privacy-redactor.ts runs first at every entrypoint (saveNote, capture, ingest): secret patterns (API key prefixes, Bearer headers, PEM blocks, env assignments) are replaced before persistence with a redaction count stamped into metadata. The Zero-Save Capture dialog (Alt+S hotkey) posts to /api/capture, where src/lib/capture-router.ts scores Folder matches (title, keyword fingerprints, existing note titles) with a confidence value and falls back to the Inbox folder; exact duplicates inside a 36-hour window fold into the existing note. Memory: a rolling summary per Folder (recompressed after each capture, token-budgeted) reuses the Phase 0 queue (kind: COMPRESS_FOLDER). Fixes extracted by the LLM land as Action rows (detected, suggested, attempted, verified, failed) so a suggested fix is never counted as a resolution until the user verifies it.
+[List Paragraph] Tasks: src/lib/privacy-redactor.ts; src/lib/capture-router.ts + src/lib/capture.ts; src/app/api/capture/route.ts; Action model + note banner in editor-pane.tsx; Quick Capture app switched to the new endpoint (bridge method capture(text)).
+[List Paragraph] Acceptance: pasting a terminal error creates a note in the right folder with an extracted fix and an Action row; a pasted sk-… key is redacted before the row exists; the same paste twice inside 36 hours folds (occurrence count 2, one note); folder summary regenerates on the queue.
+[Heading 2] 8.6 Phase 4 — NotebookLM-Style Generators (Weeks 7-9, ~8 dev-days, fixes F9)
+Reorient existing AI routes into one-click transformations. Audio Overview: an LLM pass turns a note (or a folder digest) into a two-host podcast script, then the existing TTS route synthesizes alternating male/female lines and the result is attached to the note as an asset — no new AI infrastructure, only composition. Mind Map: an LLM outline becomes an interactive, collapsible map rendered in-app (lightweight D3/markmap-style component), with a saved Mermaid mindmap block for portability. Study materials: extend the Flashcards app to auto-generate a deck from any note (cloze + Q/A via LLM), and add a study-guide/report template to the existing templates engine. Each generator is one command in the palette and one button in the editor.
+[List Paragraph] Tasks: /api/generators/audio (script + TTS composition), /api/generators/mindmap, /api/generators/deck; generator panel component in editor-pane.tsx; flashcards/index.html auto-deck mode; templates seed additions (study guide, meeting report).
+[List Paragraph] Acceptance: any note can become playable audio in two clicks; mind map renders from a 3-level outline and exports as a Mermaid note; a 500-word note yields a working 8-card deck; all outputs cite their source note.
+[Heading 2] 8.7 Phase 5 — Interoperability and Extensibility (Weeks 9-11, ~6 dev-days, fixes F7)
+Open the shell to the outside world, reusing Brain OS’s proven surfaces. A JSON-RPC 2.0 stdio MCP server (scripts/mcp_server.mjs) exposes list_notes, get_note, search, create_note, query_wiki and generate (text/audio/image) by proxying our HTTP API with an ingest token from Settings. A clipper bookmarklet posts a page’s title, URL, selection and frontmatter to /api/clipper, which files it as a note through the Phase 3 capture gate (privacy redaction included). The bridge gets a versioned manifest (bridge.js v2: method allowlist per app from the App.permissions field) so future growth of the RPC surface stays sandboxed per app.
+[List Paragraph] Tasks: scripts/mcp_server.mjs; src/app/api/clipper/route.ts + bookmarklet at /apps/clipper; bridge.js version + per-app allowlist enforcement in app-pane.tsx; README section on agent access.
+[List Paragraph] Acceptance: an external MCP client lists and searches notes and triggers one wiki query; the bookmarklet clips a live page into the Inbox with source URL; an app whose allowlist omits a method receives a typed refusal.
+[Heading 2] 8.8 Phase 6 — Quality, Testing and Operations (Weeks 11-13, ~6 dev-days, fixes F6, F10)
+Install the verification culture, adapted from the Brain OS board. A self-test app (/apps/selftest) runs 10-12 live workflow checks from inside the shell (note CRUD, links, graph, wiki ingest/query, each AI route, vault sync, job drain) and renders pass/fail with details. Committed suites under scripts/verify-*.mjs mirror the Brain OS pattern against a fresh clone: core (notes, links, graph, bookmarks), trust (audit, revisions, queue mechanics), vault (sync round-trips), grounded (citation validation, refusal) and capture (routing, folding, redaction) — a target of 60+ checks in five suites, wired into npm run test. A Dockerfile + compose recipe packages the shell with the vault volume; a /api/health route reports DB, vault and queue status. CI gate: db:generate, lint, type-check, build, test.
+[List Paragraph] Tasks: public/apps/selftest/index.html; scripts/verify-core.mjs, verify-trust.mjs, verify-vault.mjs, verify-grounded.mjs, verify-capture.mjs; Dockerfile + docker-compose.yml + Caddyfile update; /api/health/route.ts.
+[List Paragraph] Acceptance: npm run test is green on a fresh clone with an empty database (seeding included); docker compose up serves the shell with a persisted vault volume; health endpoint answers with component status.
+[Heading 2] 8.9 Effort, Dependencies and Sequencing
+Table 8 consolidates the plan. Effort is expressed in agent-assisted dev-days on the current single-agent setup, matching the pace the worklog shows for comparable features (the 2-app + 2-route + bridge-method increment took roughly two days per iteration). The sequencing is strict where dependencies are real (0 must precede 1 and 2; 3 depends on 0) and can otherwise flex.
+Table 8: Phase plan — effort, dependencies and the findings each phase closes
+
+=== TABLE 9 (9 rows x 6 cols) ===
+Phase | Focus | Elapsed | Dev-days | Depends on | Closes
+0 | Trust substrate (revisions, audit, jobs) | Week 1 | 4 | — | F1, F8
+1 | Local-first vault (files + two-way sync + import) | Weeks 2-3 | 6 | Phase 0 (revisions record disk edits) | F2
+2 | Hybrid search + grounded answers + suggested questions | Weeks 3-5 | 8 | Phases 0, 1 | F3, F4
+3 | Capture pipeline + privacy redaction + rolling summaries | Weeks 5-7 | 8 | Phase 0 (queue), Phase 1 (Inbox folder) | F5
+4 | Generators (audio overview, mind map, decks, guides) | Weeks 7-9 | 8 | Phase 2 (grounding for outlines) | F9
+5 | MCP server + clipper + bridge manifest | Weeks 9-11 | 6 | Phase 3 (capture gate for clipper) | F7
+6 | Self-test, five verify suites, Docker, health | Weeks 11-13 | 6 | Phases 0-5 (what the suites assert) | F6, F10
+N/A | Total | 13 weeks | 46 | N/A
+=== END TABLE 9 ===
+
+[Heading 2] 8.10 Deliberately Out of Scope
+Five adjacent ambitions are consciously excluded, with reasons, so the roadmap stays honest. Multi-user accounts, roles and RBAC: the shell is a single-user local tool, and Brain OS’s auth surface exists because it serves deployments we do not have; a single optional ingest token (Phase 5) is the only auth-shaped thing we add. End-to-end encrypted sync service: Obsidian sells this as a paid service for good reason — it is a product in itself; our answer is files + the user’s own sync (git, Syncthing, a drive). Publishing/hosting: same argument. Native mobile apps: the responsive web shell is adequate, and Obsidian’s v1.16 native-mobile investment shows what that lane actually costs. Realtime collaboration (presence, shared editing): socket.io relays are an operational burden with no current user; the app-to-app bus covers in-shell coordination. Each of these is revisitable after Phase 6 without rework, because none touches the phases’ contracts.
+Definition of done for the blueprint: all seven phases merged, npm run test green on a fresh clone, an external MCP client reading the vault, a note edited in VS Code reflected in the shell, and one notebook whose audio overview, mind map and flashcard deck were all generated from a single existing note.
+[Heading 1] 9. Risks and Mitigations
+Six risks dominate the roadmap. Each is stated with its trigger and a concrete mitigation that is already part of a phase — none requires new invention beyond the plan, which is the point of sequencing the phases as Section 8 does.
+Table 9: Risk register
+
+=== TABLE 10 (7 rows x 4 cols) ===
+Risk | Likelihood | Impact | Mitigation (phase)
+Vault sync conflicts: shell and disk editor write the same note concurrently | High | Data loss or silent divergence | Revisions on every write; hash-based 409 conflict detection; boot reconciliation; conflict surface in the editor (Phase 0-1)
+Deterministic hashed embeddings underdeliver on recall, hurting grounded answers | Medium | F3/F4 fixes look done but are not | Provider-flagged embedding interface from day one; hybrid RRF still includes keyword + recency signals; a 10-query golden set gates Phase 2 acceptance
+Generator cost/latency: audio overviews and decks multiply LLM calls per note | Medium | Slow, expensive one-click actions | On-demand only (never background), script+asset caching by content hash, progress UI, asset reuse from Phase 0’s sha256 ledger
+Privacy redaction false positives mangle legitimate notes (keys, code snippets) | Medium | User trust in capture pipeline | Redaction counts stamped in metadata (never silent), patterns reviewable in Settings, audit event per redaction, original hash retained (Phase 3)
+Bridge surface growth outpaces sandboxing as apps multiply | Medium | A mounted app reaches methods it should not | Versioned bridge manifest + per-app method allowlist from App.permissions (Phase 5), enforced in app-pane.tsx
+Scope creep: the 27-app platform tempts feature work before foundations land | High | Roadmap stalls at Phase 2 | App count frozen during Phases 0-2; new surface allowed only as generators/commands over existing routes (Phase 4 pattern)
+=== END TABLE 10 ===
+
+The register is intentionally short. The classic failure mode for a plan like this is not any single technical risk — it is starting Phase 2 without Phase 0, or shipping generators without grounding. The dependency column of Table 8 exists to make that failure visible before it happens.
+[Heading 1] 10. Conclusions and Immediate Next Steps
+The comparison settles the strategic question this review was commissioned to answer. Our Obsidian Shell is not a worse Obsidian and not a worse NotebookLM — it is the only system of the four with seven working AI modalities and a live multi-app platform, and simultaneously the one with the least trustworthy data layer. Brain OS proves the missing layer can be built well on the identical stack, with committed code we can adapt pattern-for-pattern; Obsidian defines what local-first means in practice; NotebookLM defines what honest, source-grounded generation looks like. Nothing in this review suggests a rewrite. The right move is to port the trust plane, open the vault to the filesystem, ground the AI, and rewire our modalities into transformations.
+The merged product thesis, stated as one sentence: a local-first, file-backed Obsidian-style shell where every note is auditable and recoverable, every AI answer cites its evidence or refuses, and every note can become audio, a mind map or a study deck in one click — and where external agents can read and write the vault through MCP. Phases 0-6 of Section 8 get there in roughly 13 weeks of agent-assisted effort without breaking any of the 27 existing apps.
+Immediate next steps, in order:
+[List Paragraph] Approve the phase order (or reorder Phases 3-5 if capture matters more than generators); confirm no schema-breaking constraint exists for the 13-week window.
+[List Paragraph] Stand up Phase 0 this week: three migrations (NoteRevision, AuditEvent, JobQueue), audit and jobs modules, wiring into the three note mutation paths — a four-day increment that de-risks everything after it.
+[List Paragraph] Cut the gold-standard comparison artifact: keep one .md file round-tripping through the vault mirror from Phase 1 onward as the standing acceptance test.
+[List Paragraph] Adopt the Brain OS test convention immediately (Phase 6 pattern early): one verify suite per phase, committed as it lands, npm run test green before any merge.
+[List Paragraph] Re-run this comparative review after Phase 4 — the capability matrix (Table 5) and radar (Figure 2) are designed to be re-scored to show movement, and Brain OS itself should be re-audited against its roadmap (FTS5, neural embeddings) before we inherit its search design assumptions.
+[Heading 1] Appendix A: Mounted App Inventory (27 Apps)
+The 27 registered apps, read live from the App table on December 17, 2026. Categories in parentheses; AI apps list the modality each one exercises.
+Table 10: The 27 mounted apps of the Obsidian Shell
+
+=== TABLE 11 (28 rows x 3 cols) ===
+App | Category | What it does (bridge methods used)
+LLM Wiki | knowledge | Ingest a URL into a compiled, link-rich note; query the vault; audit orphans (ingestWiki, queryWiki, auditWiki)
+Echo Bridge | developer | Bridge test app: exercises every RPC method, logs events, demos the app-to-app bus (all, incl. sendToApp/broadcast/listOpenApps)
+Whiteboard | creative | Simple sketch canvas as an independent app
+Example External | external | Placeholder cross-origin site proving external iframes mount
+Vault Dashboard | shell | Vault statistics and health at a glance (getVaultStats, listNotes)
+Kanban | productivity | Markdown-backed kanban board (listNotes, saveNote, createNote)
+Blog Writer | productivity | LLM-assisted drafting saved into the vault (queryWiki-style LLM pass + saveNote)
+Live Canvas | collaboration | Shared canvas pane coordinating over the bus
+Daily Notes | productivity | Calendar-driven daily note creation and opening (createNote, openNote)
+Pomodoro | productivity | Focus timer that logs sessions into notes (saveNote)
+Find & Replace | utility | Search-and-replace across all notes (searchNotes, getNote, saveNote)
+Vault Analytics | utility | Usage statistics and charts (getVaultStats)
+Flashcards | learning | Spaced-repetition decks from notes (listNotes, getNote, saveNote)
+Ingest Queue | knowledge | RSS-like ingest queue feeding the wiki (ingestWiki, listNotes)
+Graph Explorer | visualization | Interactive graph of the vault (getGraph)
+Note Linker | knowledge | Suggests links between notes (listNotes, saveNote)
+Daily Review | productivity | Surfaces daily notes for review (listNotes, openNote)
+Quick Capture | productivity | Fast append-to-Inbox capture (createNote, saveNote)
+Tag Manager | utility | Rename/merge tags across notes with word-boundary regex (searchNotes, saveNote)
+Note Templates | productivity | Template notes (type: template frontmatter) with variable substitution (listNotes, createNote, saveNote)
+Image to Note | ai | VLM: describe an uploaded image, save as note (describeImage, saveNote)
+Voice Capture | ai | ASR: transcribe audio into a note (transcribeAudio, saveNote)
+Cover Art | ai | Generate cover art for a note (generateImage, saveNote)
+Read Aloud | ai | TTS: speak a note aloud with voice/speed control (listNotes, speak)
+Video Understanding | ai | Video VLM (glm-4.6v): analyze a public video, save the analysis (understandVideo, createNote, saveNote)
+Image Search | ai | Web image search, insert results into notes (searchImages, saveNote)
+Image Edit | ai | Edit an image by prompt with six presets (editImage, saveNote)
+=== END TABLE 11 ===
+
+[Heading 1] Appendix B: Shell Bridge RPC Inventory (23 Methods)
+The postMessage bridge contract as of December 17, 2026, grouped by concern. Apps call these via ObsidianShell.* from bridge.js; the shell answers in app-pane.tsx with per-method 30-second timeouts, plus the on/emit event channel (including app-message for the bus and requestClose).
+Table 11: Bridge RPC methods by group
+
+=== TABLE 12 (6 rows x 2 cols) ===
+Group | Methods (count)
+Notes (6) | openNote, searchNotes, listNotes, getNote, saveNote, createNote
+Wiki (3) | queryWiki, ingestWiki, auditWiki
+AI (7) | describeImage, transcribeAudio, generateImage, searchImages, editImage, speak, understandVideo
+Vault / shell data (4) | getVaultStats, getGraph, getApps, openApp
+App bus (3) | sendToApp, broadcast, listOpenApps
+=== END TABLE 12 ===
+
+Blueprint additions (Phases 2-5) extend this contract without breaking it: capture(text), getQuestions(noteId), generateAudio/generateMindmap/generateDeck, and a versioned manifest with per-app method allowlists. Existing apps continue to work unmodified; new methods are opt-in.
+[Heading 1] Appendix C: Data Schema Comparison
+Our six Prisma models against Brain OS’s thirteen, with the mapping that Phases 0-3 of the blueprint install. The pattern is consistent: each Brain OS trust primitive corresponds to one new table in our schema, and none of them requires changing existing columns.
+Table 12: Schema comparison — Obsidian Shell (6 models) vs Project Brain OS (13 models)
+
+=== TABLE 13 (14 rows x 4 cols) ===
+Concern | Obsidian Shell today | Brain OS | Blueprint action
+Core content | Note (title, content, tags, properties, type, order) | Item (+ ItemVector embedding sidecar) | Add NoteVector sidecar (Phase 2)
+Containment | Folder (self-referencing tree) | Project (keywords, git remotes, rolling summary, health) | Reuse Folder as routing target; add rolling summary to Setting (Phase 3)
+Navigation aids | Bookmark | — (graph edges instead) | Keep
+Knowledge graph | derived from [[links]] at runtime | Decision + GraphEdge (persisted, typed relations) | Keep derived for now; persisted edges are a Phase 7+ candidate
+AI provenance | WikiSource (ingest status + log) | ChatMessage (mode, grounded flag, sources JSON) + provenance module | Add span-level sources to wiki answers (Phase 2)
+Version history | — | ItemRevision (hash, source, snapshot) | Add NoteRevision (Phase 0)
+Audit | — | BrainAuditEvent (append-only, actor, details) | Add AuditEvent (Phase 0)
+Async work | — (inline request handling) | CaptureJob (leases, backoff, dead-letter) | Add JobQueue (Phase 0)
+Fix lifecycle | — | Action (detected → verified/failed) | Add Action (Phase 3)
+Binary assets | — (data URIs in note bodies) | BrainAsset (sha256 identity, OCR state, outlives deletion) | Add Asset with sha256 dedup (Phases 0/4)
+Users | — (single-user local) | UserAccount (scrypt + JWT, RBAC) | Deliberately not adopted (Section 8.10)
+Settings | Setting (key-value) | Setting (key-value, masked secrets) | Keep; add ingest-token + redaction-pattern keys
+App registry | App (name, icon, url, category, permissions, order, enabled) | — | Keep; Phase 5 makes permissions a method allowlist
+=== END TABLE 13 ===
+
+[Heading 1] Sources and References
+Primary sources consulted for this review, December 17, 2026. Repository claims are verified against the working trees on disk; product claims are verified against the public pages listed here.
+1. OBA-ultimate repository (Project Brain OS), cloned and audited December 17, 2026: github.com/huri70459-png/OBA-ultimate — including README.md, docs/USER-GUIDE.md, docs/OPERATIONS.md, docs/DEPLOYMENT.md, prisma/schema.prisma, src/lib/brain/* (26 modules), src/app/api/* (39 routes), scripts/verify-*.mjs (10 suites), scripts/mcp_server.mjs, scripts/desktop_agent.py, docker-compose.yml.
+2. Obsidian.md product homepage (features, philosophy, Sync, Publish, plugins, mobile): obsidian.md
+3. Obsidian changelog, current to Desktop v1.16.0 (December 2, 2026; native mobile interface, Bases and Properties fixes, Web Clipper references): obsidian.md/changelog
+4. Google NotebookLM / Gemini Notebook product page (audio overviews, mind maps, slide decks, video overviews): notebook.google.com
+5. Wonder Tools, “NotebookLM: The Complete Guide” (December 6, 2025) — source limits (50 free / 300 Pro sources; 100 / 500 notebooks; 200 MB / 500,000 words per source; 10 free Deep Research queries monthly, 20/day Pro), source types, collaboration and publishing: wondertools.substack.com/p/notebooklm-the-complete-guide
+6. Google blog, “6 ways to use NotebookLM to master any subject” — flashcards, quizzes, reports and other study outputs: blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-student-features
+7. Obsidian Observer (Medium), “Obsidian’s New Bases Feature is The Biggest Update Since Properties” — .base files as vault-resident database views: medium.com/obsidian-observer/obsidians-new-bases-feature-is-the-biggest-update-since-properties-2aad08a102eb
+8. Obsidian Shell internal worklog.md (16 task entries, all build evidence: RPC method counts, AI route verification records with byte sizes, app-bus verification session) and live SQLite database (db/custom.db), audited December 17, 2026.

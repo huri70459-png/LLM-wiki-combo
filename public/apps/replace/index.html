@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Find & Replace</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .panel { padding: 14px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .row { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+  .field { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .field label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; }
+  .field input { background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; font-family: 'SF Mono', monospace; }
+  .field input:focus { border-color: #7c3aed; }
+  .opts { display: flex; gap: 14px; align-items: center; font-size: 11px; color: #8e8e8e; }
+  .opts label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  .opts input { accent-color: #7c3aed; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 16px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.4; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .btn.danger { background: #e05555; }
+  .btn.danger:hover { background: #c44; }
+  .results { flex: 1; overflow-y: auto; padding: 10px 16px; }
+  .res-head { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 11px; color: #8e8e8e; border-bottom: 1px solid #2a2a2a; margin-bottom: 6px; }
+  .res-head b { color: #dcddde; }
+  .res-head .sel { margin-left: auto; display: flex; gap: 8px; }
+  .res-head .sel span { cursor: pointer; color: #8ab4f8; }
+  .match { background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 6px; padding: 10px 12px; margin-bottom: 6px; }
+  .match.disabled { opacity: 0.4; }
+  .match-head { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+  .match-head input { accent-color: #7c3aed; }
+  .match-head .title { font-weight: 600; color: #8ab4f8; cursor: pointer; }
+  .match-head .title:hover { text-decoration: underline; }
+  .match-head .count { background: #2a2a2a; color: #a78bfa; padding: 1px 7px; border-radius: 10px; font-size: 10px; }
+  .preview { font-size: 11px; color: #8e8e8e; font-family: 'SF Mono', monospace; line-height: 1.5; max-height: 80px; overflow-y: auto; background: #0d0d0d; padding: 6px 8px; border-radius: 4px; }
+  .preview mark { background: rgba(229,192,123,0.3); color: #e5c07b; border-radius: 2px; }
+  .preview ins { background: rgba(76,175,80,0.25); color: #4caf50; text-decoration: none; border-radius: 2px; }
+  .empty { text-align: center; color: #4a4a4a; padding: 30px; font-style: italic; font-size: 12px; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🔍</div>
+    <div>
+      <h1>Find & Replace</h1>
+      <div class="sub">Vault-wide search and replace across all notes</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="panel">
+    <div class="row">
+      <div class="field"><label>Find</label><input id="find" placeholder="text or /regex/" value="LLM-Wiki" /></div>
+      <div class="field"><label>Replace with</label><input id="replace" placeholder="replacement text" value="LLM Wiki" /></div>
+    </div>
+    <div class="row">
+      <div class="opts">
+        <label><input type="checkbox" id="regex" /> regex</label>
+        <label><input type="checkbox" id="case" /> case-sensitive</label>
+        <label><input type="checkbox" id="whole" /> whole word</label>
+      </div>
+      <div style="margin-left:auto; display:flex; gap:6px">
+        <button class="btn sec" id="searchBtn" onclick="doSearch()">Search</button>
+        <button class="btn danger" id="replaceBtn" onclick="doReplace()" disabled>Replace selected</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="results" id="results">
+    <div class="empty">Enter a search term and click Search.</div>
+  </div>
+  <div class="res-head" id="resHead" style="display:none; padding: 6px 16px;">
+    <span><b id="matchCount">0</b> notes · <b id="replCount">0</b> replacements</span>
+    <div class="sel"><span onclick="toggleAll(true)">select all</span> · <span onclick="toggleAll(false)">none</span></div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let matches = [] // {id, title, count, preview, checked, content}
+  let totalReplacements = 0
+
+  function buildReplacer() {
+    const find = $('find').value
+    if (!find) return null
+    const flags = $('case').checked ? 'g' : 'gi'
+    let pattern
+    if ($('regex').checked) pattern = new RegExp(find, flags)
+    else if ($('whole').checked) pattern = new RegExp('\\b' + find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', flags)
+    else pattern = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
+    return pattern
+  }
+
+  function highlightPreview(text, pattern, replacement) {
+    // show first 2 matches with context
+    const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    let count = 0
+    const preview = text.replace(pattern, (m) => {
+      count++
+      if (count > 3) return m
+      return `<mark>${esc(m)}</mark>`
+    })
+    // truncate around first match
+    const firstIdx = preview.indexOf('<mark>')
+    let start = Math.max(0, firstIdx - 40)
+    return '…' + esc(preview.slice(start, start + 240)).replace(/&lt;mark&gt;/g, '<mark>').replace(/&lt;\/mark&gt;/g, '</mark>') + '…'
+  }
+
+  async function doSearch() {
+    const pattern = buildReplacer()
+    if (!pattern) return
+    const btn = $('searchBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Searching…'
+    $('results').innerHTML = '<div class="empty"><span class="spin"></span> scanning vault…</div>'
+    $('resHead').style.display = 'none'
+    try {
+      const notes = await ObsidianShell.listNotes()
+      // fetch each note's content (parallel, in batches of 8)
+      matches = []
+      const batchSize = 8
+      for (let i = 0; i < notes.length; i += batchSize) {
+        const batch = notes.slice(i, i + batchSize)
+        const fetched = await Promise.all(batch.map(n => ObsidianShell.getNote(n.id).catch(() => null)))
+        fetched.forEach(note => {
+          if (!note) return
+          const body = note.body || note.content || ''
+          pattern.lastIndex = 0
+          const count = (body.match(pattern) || []).length
+          if (count > 0) {
+            pattern.lastIndex = 0
+            matches.push({ id: note.id, title: note.title, count, preview: highlightPreview(body, pattern, $('replace').value), checked: true, content: body })
+          }
+        })
+      }
+      totalReplacements = matches.reduce((s, m) => s + m.count, 0)
+      render()
+      $('conn').className = 'conn ok'; $('conn').textContent = `${matches.length} notes`
+    } catch (e) { $('results').innerHTML = `<div class="empty">error: ${e.message}</div>` }
+    btn.disabled = false; btn.textContent = 'Search'
+  }
+
+  function render() {
+    $('resHead').style.display = matches.length ? 'flex' : 'none'
+    $('matchCount').textContent = matches.length
+    $('replCount').textContent = totalReplacements
+    $('replaceBtn').disabled = matches.filter(m => m.checked).length === 0
+    if (!matches.length) { $('results').innerHTML = '<div class="empty">No matches found.</div>'; return }
+    $('results').innerHTML = matches.map((m, i) => `
+      <div class="match ${m.checked ? '' : 'disabled'}">
+        <div class="match-head">
+          <input type="checkbox" ${m.checked ? 'checked' : ''} onchange="toggleMatch(${i})" />
+          <span class="title" onclick="ObsidianShell.openNote('${m.title.replace(/'/g,"\\'")}')">${m.title}</span>
+          <span class="count">${m.count} match${m.count !== 1 ? 'es' : ''}</span>
+        </div>
+        <div class="preview">${m.preview}</div>
+      </div>`).join('')
+  }
+
+  function toggleMatch(i) { matches[i].checked = !matches[i].checked; render() }
+  function toggleAll(on) { matches.forEach(m => m.checked = on); render() }
+
+  async function doReplace() {
+    const pattern = buildReplacer()
+    if (!pattern) return
+    const selected = matches.filter(m => m.checked)
+    if (!selected.length) return
+    if (!confirm(`Replace in ${selected.length} note(s)? This cannot be undone.`)) return
+    const btn = $('replaceBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Replacing…'
+    let done = 0
+    for (const m of selected) {
+      try {
+        pattern.lastIndex = 0
+        const newContent = m.content.replace(pattern, $('replace').value)
+        // re-prepend frontmatter if the original had it (getNote returns body stripped)
+        const full = await ObsidianShell.getNote(m.id)
+        const original = full.content || ''
+        // detect frontmatter
+        let out = newContent
+        const fm = original.match(/^---\n[\s\S]*?\n---\n/)
+        if (fm && !out.startsWith('---')) out = fm[0] + out
+        else out = original.replace(/(```kanban[\s\S]*?```|```canvas[\s\S]*?```)/g, (blk) => blk) // preserve code blocks
+        // simplest: just replace in the full original content
+        pattern.lastIndex = 0
+        out = original.replace(pattern, $('replace').value)
+        await ObsidianShell.saveNote(m.id, out)
+        done++
+      } catch (e) { console.error('replace failed for', m.title, e) }
+    }
+    btn.disabled = false; btn.textContent = 'Replace selected'
+    $('conn').textContent = `replaced in ${done} notes ✓`
+    // re-search to refresh
+    setTimeout(doSearch, 300)
+  }
+
+  $('find').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch() })
+  $('conn').className = 'conn ok'; $('conn').textContent = 'ready'
+</script>
+</body>
+</html>

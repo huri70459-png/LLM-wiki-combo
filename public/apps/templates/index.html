@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Note Templates</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .body { flex: 1; overflow-y: auto; padding: 20px; max-width: 800px; margin: 0 auto; width: 100%; }
+  .intro { font-size: 12px; color: #8e8e8e; margin-bottom: 16px; line-height: 1.5; }
+  .intro code { background: #0d0d0d; padding: 1px 5px; border-radius: 3px; color: #e5c07b; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tcard { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; cursor: pointer; transition: border 0.15s; }
+  .tcard:hover { border-color: #7c3aed; }
+  .tcard .ic { font-size: 22px; margin-bottom: 8px; }
+  .tcard h3 { font-size: 13px; color: #dcddde; margin-bottom: 4px; }
+  .tcard .desc { font-size: 11px; color: #8e8e8e; line-height: 1.4; margin-bottom: 8px; }
+  .tcard .vars { font-size: 10px; color: #a78bfa; }
+  .tcard .use { margin-top: 10px; background: #7c3aed; color: white; border: none; padding: 5px 12px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: 600; }
+  .tcard .use:hover { background: #6d28d9; }
+  .empty { text-align: center; color: #4a4a4a; padding: 40px; font-style: italic; font-size: 12px; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; place-items: center; z-index: 50; }
+  .modal-bg.show { display: grid; }
+  .modal { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 8px; padding: 20px; width: 420px; max-height: 80vh; overflow-y: auto; }
+  .modal h3 { font-size: 14px; color: #a78bfa; margin-bottom: 6px; }
+  .modal .mdesc { font-size: 11px; color: #8e8e8e; margin-bottom: 14px; }
+  .modal .var { margin-bottom: 10px; }
+  .modal .var label { font-size: 10px; text-transform: uppercase; color: #6a6a6a; letter-spacing: 0.5px; display: block; margin-bottom: 3px; }
+  .modal .var input { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; }
+  .modal .var input:focus { border-color: #7c3aed; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 16px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">📝</div>
+    <div>
+      <h1>Note Templates</h1>
+      <div class="sub">Create structured notes from templates with variable substitution</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="body">
+    <div class="intro">
+      Templates are vault notes with <code>type: template</code> frontmatter. Use <code>{{variable}}</code> placeholders in the body — you'll be prompted to fill them when creating a note. If no templates exist yet, the built-in ones below are seeded automatically.
+    </div>
+    <div class="grid" id="grid"><div class="empty"><span class="spin"></span> loading templates…</div></div>
+  </div>
+
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h3 id="m-title"></h3>
+      <div class="mdesc" id="m-desc"></div>
+      <div id="m-vars"></div>
+      <div class="actions">
+        <button class="btn sec" onclick="closeModal()">Cancel</button>
+        <button class="btn" id="m-create" onclick="createFromTemplate()">Create note</button>
+      </div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let templates = [] // {id, title, icon, desc, body, vars: []}
+  let currentTpl = null
+
+  const BUILTIN = [
+    { title: 'Template: Meeting', icon: '🗓️', desc: 'Capture meeting attendees, agenda, and action items.', body: '# {{title}}\n\n**Date:** {{date}}\n**Attendees:** {{attendees}}\n\n## Agenda\n- \n\n## Notes\n\n## Action items\n- [ ] \n\n#meeting' },
+    { title: 'Template: Daily Journal', icon: '📓', desc: 'Reflect on the day with gratitude, wins, and learnings.', body: '# {{date}} — Journal\n\n## Gratitude\n- \n\n## Wins\n- \n\n## Learnings\n- \n\n## Tomorrow\n- \n\n#journal' },
+    { title: 'Template: Book Notes', icon: '📚', desc: 'Summarise a book with key takeaways and quotes.', body: '# {{book}} by {{author}}\n\n**Rating:** {{rating}}/5\n\n## Summary\n\n## Key takeaways\n- \n\n## Quotes\n> \n\n#book-notes' },
+    { title: 'Template: Project Brief', icon: '🚀', desc: 'Define a project with goals, scope, and milestones.', body: '# {{project}}\n\n**Status:** Planning\n**Owner:** {{owner}}\n\n## Goal\n\n## Scope\n- In: \n- Out: \n\n## Milestones\n- [ ] \n\n## Links\n- \n\n#project' },
+  ]
+
+  async function init() {
+    try {
+      const notes = await ObsidianShell.listNotes()
+      const tplNotes = []
+      for (let i = 0; i < notes.length; i += 8) {
+        const batch = notes.slice(i, i + 8)
+        const got = await Promise.all(batch.map(n => ObsidianShell.getNote(n.id).catch(() => null)))
+        got.forEach(n => { if (n && n.properties && n.properties.type === 'template') tplNotes.push(n) })
+      }
+      if (!tplNotes.length) {
+        // seed built-in templates
+        for (const t of BUILTIN) {
+          const c = await ObsidianShell.createNote(t.title)
+          const fm = `---\ntype: template\nicon: ${t.icon}\ndescription: ${t.desc}\n---\n${t.body}\n`
+          await ObsidianShell.saveNote(c.id, fm)
+          tplNotes.push({ id: c.id, title: t.title, properties: { icon: t.icon, description: t.desc }, body: t.body })
+        }
+      }
+      templates = tplNotes.map(n => {
+        const body = n.body || n.content || ''
+        const vars = [...new Set((body.match(/\{\{(\w+)\}\}/g) || []).map(v => v.slice(2, -2)))]
+        return { id: n.id, title: (n.title || '').replace(/^Template:\s*/, ''), icon: n.properties?.icon || '📝', desc: n.properties?.description || '', body, vars }
+      })
+      $('conn').className = 'conn ok'; $('conn').textContent = `${templates.length} templates`
+      render()
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error' }
+  }
+
+  function render() {
+    if (!templates.length) { $('grid').innerHTML = '<div class="empty">No templates found.</div>'; return }
+    $('grid').innerHTML = templates.map((t, i) => `
+      <div class="tcard" onclick="openTemplate(${i})">
+        <div class="ic">${t.icon}</div>
+        <h3>${t.title}</h3>
+        <div class="desc">${t.desc}</div>
+        ${t.vars.length ? `<div class="vars">variables: ${t.vars.map(v => '{{' + v + '}}').join(', ')}</div>` : '<div class="vars" style="color:#4a4a4a">no variables</div>'}
+      </div>`).join('')
+  }
+
+  function openTemplate(i) {
+    currentTpl = templates[i]
+    $('m-title').textContent = currentTpl.icon + ' ' + currentTpl.title
+    $('m-desc').textContent = currentTpl.desc
+    const today = new Date().toISOString().slice(0, 10)
+    $('m-vars').innerHTML = currentTpl.vars.length ? currentTpl.vars.map(v => `
+      <div class="var"><label>${v}</label><input id="var-${v}" value="${v === 'date' ? today : ''}" placeholder="${v}…" /></div>
+    `).join('') : '<div style="font-size:11px;color:#6a6a6a;padding:8px 0">No variables — a new note will be created from the template as-is.</div>'
+    $('modal').classList.add('show')
+  }
+
+  function closeModal() { $('modal').classList.remove('show'); currentTpl = null }
+
+  async function createFromTemplate() {
+    if (!currentTpl) return
+    const btn = $('m-create'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Creating…'
+    // substitute variables
+    let content = currentTpl.body
+    const subs = {}
+    currentTpl.vars.forEach(v => { subs[v] = $('var-' + v)?.value || v; content = content.replace(new RegExp('\\{\\{' + v + '\\}\\}', 'g'), subs[v]) })
+    // derive a title: first H1 or the template name + timestamp
+    const h1m = content.match(/^#\s+(.+)$/m)
+    const title = h1m ? h1m[1].trim().slice(0, 80) : currentTpl.title + ' ' + new Date().toLocaleString()
+    try {
+      const c = await ObsidianShell.createNote(title)
+      await ObsidianShell.saveNote(c.id, content + '\n')
+      await ObsidianShell.openNote(title)
+      closeModal()
+    } catch (e) { alert(e.message) }
+    btn.disabled = false; btn.textContent = 'Create note'
+  }
+
+  init()
+</script>
+</body>
+</html>

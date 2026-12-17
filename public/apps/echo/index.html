@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Echo Bridge</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1e1e1e; color: #dcddde; padding: 20px; min-height: 100vh; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { color: #8e8e8e; font-size: 12px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 900px; }
+  .card { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; }
+  .card h3 { font-size: 13px; color: #a78bfa; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; margin: 2px; }
+  .btn:hover { background: #6d28d9; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  input, textarea { width: 100%; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; font-family: inherit; }
+  textarea { font-family: monospace; resize: vertical; min-height: 60px; }
+  pre { background: #0d0d0d; border: 1px solid #2a2a2a; padding: 8px; border-radius: 4px; font-size: 11px; overflow-x: auto; max-height: 200px; overflow-y: auto; color: #4caf50; }
+  .status { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; }
+  .status.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .status.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .status.err { background: rgba(224,85,85,0.15); color: #e05555; }
+  .log { font-size: 11px; color: #8e8e8e; margin-top: 8px; max-height: 120px; overflow-y: auto; }
+  .log div { padding: 2px 0; border-bottom: 1px solid #1a1a1a; }
+  .log time { color: #6a6a6a; }
+</style>
+</head>
+<body>
+  <h1>🔗 Echo Bridge</h1>
+  <div class="sub">A test harness for the Obsidian Shell → App postMessage bridge. Calls go through <code>/apps/bridge.js</code>.</div>
+
+  <div class="status" id="conn">connecting…</div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>openNote(title)</h3>
+      <input id="noteTitle" value="Start here" />
+      <button class="btn" onclick="callOpenNote()">Open in shell</button>
+      <pre id="r-openNote">(no result yet)</pre>
+    </div>
+
+    <div class="card">
+      <h3>searchNotes(query)</h3>
+      <input id="searchQ" value="wiki" />
+      <button class="btn" onclick="callSearch()">Search vault</button>
+      <pre id="r-searchNotes">(no result yet)</pre>
+    </div>
+
+    <div class="card">
+      <h3>queryWiki(question)</h3>
+      <textarea id="wikiQ">What is the LLM Wiki and how does it relate to Memory-Tier3?</textarea>
+      <button class="btn" onclick="callQuery()">Ask the wiki</button>
+      <pre id="r-queryWiki">(no result yet)</pre>
+    </div>
+
+    <div class="card">
+      <h3>getVaultStats()</h3>
+      <button class="btn sec" onclick="callStats()">Refresh</button>
+      <pre id="r-getVaultStats">(no result yet)</pre>
+    </div>
+
+    <div class="card">
+      <h3>getApps()</h3>
+      <button class="btn sec" onclick="callApps()">List mounted apps</button>
+      <pre id="r-getApps">(no result yet)</pre>
+    </div>
+
+    <div class="card">
+      <h3>openApp(name)</h3>
+      <input id="appName" value="Whiteboard" />
+      <button class="btn" onclick="callOpenApp()">Launch app in shell</button>
+      <pre id="r-openApp">(no result yet)</pre>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px; max-width:900px;">
+    <h3>app-to-app messaging</h3>
+    <div class="sub" style="margin-bottom:8px;">Open this app (or another one) twice, then send messages between the instances. The shell bus routes by app name (first open instance) or broadcasts to every open app.</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+      <button class="btn sec" onclick="callListOpen()">listOpenApps()</button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+      <input id="targetApp" value="Echo Bridge" style="width:170px; margin:0;" />
+      <input id="msgData" value='{"ping":1,"from":"a fellow app"}' style="flex:1; margin:0;" />
+      <button class="btn" onclick="callSendTo()">sendToApp</button>
+      <button class="btn sec" onclick="callBroadcast()">broadcast</button>
+    </div>
+    <pre id="r-listOpenApps">(no result yet)</pre>
+  </div>
+
+  <div class="card" style="margin-top:12px; max-width:900px;">
+    <h3>event log</h3>
+    <div class="log" id="log"></div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const conn = document.getElementById('conn')
+  const log = document.getElementById('log')
+  function setConn(s, cls) { conn.textContent = s; conn.className = 'status ' + cls }
+  function pushLog(msg) {
+    const t = new Date().toLocaleTimeString()
+    const div = document.createElement('div'); div.innerHTML = `<time>${t}</time> ${msg}`; log.prepend(div)
+  }
+
+  ObsidianShell.on('state', (d) => pushLog(`← shell event: state activeNoteId=${d.activeNoteId || '∅'}`))
+  ObsidianShell.on('app-message', (d) => pushLog(`← app-message from <b>${d.from || '?'}</b> (to: ${d.to}) — ${JSON.stringify(d.data)}`))
+  setConn('ready', 'ok'); pushLog('bridge loaded — try a call above')
+
+  async function run(method, fn) {
+    const el = document.getElementById('r-' + method); el.textContent = '…calling…'
+    try {
+      const r = await fn(); el.textContent = JSON.stringify(r, null, 2).slice(0, 1200); pushLog(`→ ${method}() ✓`)
+    } catch (e) { el.textContent = 'ERROR: ' + e.message; pushLog(`→ ${method}() ✗ ${e.message}`) }
+  }
+  const callOpenNote = () => run('openNote', () => ObsidianShell.openNote(document.getElementById('noteTitle').value))
+  const callSearch = () => run('searchNotes', () => ObsidianShell.searchNotes(document.getElementById('searchQ').value))
+  const callQuery = () => run('queryWiki', () => ObsidianShell.queryWiki(document.getElementById('wikiQ').value))
+  const callStats = () => run('getVaultStats', () => ObsidianShell.getVaultStats())
+  const callApps = () => run('getApps', () => ObsidianShell.getApps())
+  const callOpenApp = () => run('openApp', () => ObsidianShell.openApp(document.getElementById('appName').value))
+  const parseMsg = () => { const v = document.getElementById('msgData').value; try { return JSON.parse(v) } catch { return v } }
+  const callListOpen = () => run('listOpenApps', () => ObsidianShell.listOpenApps())
+  const callSendTo = () => run('sendToApp', () => ObsidianShell.sendToApp(document.getElementById('targetApp').value, parseMsg()))
+  const callBroadcast = () => run('broadcast', () => ObsidianShell.broadcast(parseMsg()))
+</script>
+</body>
+</html>

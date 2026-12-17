@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Note Linker</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #161616; color: #dcddde; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #181818; border-bottom: 1px solid #2a2a2a; }
+  .logo { width: 24px; height: 24px; background: linear-gradient(135deg,#7c3aed,#a78bfa); border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; }
+  .sub { font-size: 11px; color: #8e8e8e; }
+  .conn { margin-left: auto; padding: 3px 9px; border-radius: 4px; font-size: 10px; }
+  .conn.ok { background: rgba(76,175,80,0.15); color: #4caf50; }
+  .conn.wait { background: rgba(138,180,248,0.15); color: #8ab4f8; }
+  .layout { flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+  .orphans { border-right: 1px solid #2a2a2a; background: #181818; overflow-y: auto; }
+  .orphans h3 { font-size: 10px; text-transform: uppercase; color: #a78bfa; padding: 12px 14px 6px; letter-spacing: 0.5px; }
+  .orphans .count { font-size: 10px; color: #6a6a6a; padding: 0 14px 8px; }
+  .orphan { padding: 8px 14px; cursor: pointer; font-size: 12px; border-bottom: 1px solid #1a1a1a; display: flex; align-items: center; gap: 6px; }
+  .orphan:hover { background: #1e1e1e; }
+  .orphan.active { background: rgba(124,58,237,0.12); border-left: 2px solid #7c3aed; }
+  .orphan .ic { font-size: 10px; color: #e5c07b; }
+  .orphan .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .orphan .done { color: #4caf50; font-size: 10px; }
+  .main { overflow-y: auto; padding: 20px; }
+  .empty { text-align: center; color: #4a4a4a; padding: 60px 20px; font-style: italic; font-size: 13px; }
+  .note-card { background: #181818; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+  .note-card h2 { font-size: 14px; color: #8ab4f8; margin-bottom: 4px; }
+  .note-card .meta { font-size: 11px; color: #6a6a6a; margin-bottom: 10px; }
+  .note-card .preview { font-size: 12px; color: #8e8e8e; line-height: 1.5; max-height: 100px; overflow-y: auto; background: #0d0d0d; padding: 8px; border-radius: 4px; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .btn { background: #7c3aed; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn:hover { background: #6d28d9; }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+  .btn.sec { background: #2a2a2a; color: #dcddde; }
+  .btn.sec:hover { background: #3a3a3a; }
+  .sugg { background: #181818; border: 1px solid #2a2a2a; border-radius: 6px; padding: 12px; margin-bottom: 8px; }
+  .sugg .target { font-size: 13px; color: #8ab4f8; font-weight: 600; margin-bottom: 4px; cursor: pointer; }
+  .sugg .target:hover { text-decoration: underline; }
+  .sugg .reason { font-size: 11px; color: #8e8e8e; line-height: 1.5; margin-bottom: 8px; }
+  .sugg .reason code { background: #0d0d0d; padding: 1px 5px; border-radius: 3px; color: #e5c07b; }
+  .sugg .apply { display: flex; gap: 6px; align-items: center; }
+  .sugg .apply input { flex: 1; background: #0d0d0d; border: 1px solid #2a2a2a; color: #dcddde; padding: 5px 8px; border-radius: 3px; font-size: 11px; outline: none; }
+  .sugg .apply input:focus { border-color: #7c3aed; }
+  .sugg .apply .btn { padding: 5px 10px; font-size: 11px; }
+  .sugg.applied { opacity: 0.5; }
+  .sugg.applied .apply { display: none; }
+  .sugg.applied::after { content: '✓ linked'; color: #4caf50; font-size: 11px; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #3a3a3a; border-top-color: #7c3aed; border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: middle; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🔗</div>
+    <div>
+      <h1>Note Linker</h1>
+      <div class="sub">LLM-suggested [[wikilinks]] for orphan notes</div>
+    </div>
+    <div class="conn wait" id="conn">…</div>
+  </header>
+
+  <div class="layout">
+    <div class="orphans">
+      <h3>Orphan notes</h3>
+      <div class="count" id="count">loading…</div>
+      <div id="list"></div>
+    </div>
+    <div class="main" id="main">
+      <div class="empty">Select an orphan note on the left to get LLM link suggestions.</div>
+    </div>
+  </div>
+
+<script src="/apps/bridge.js"></script>
+<script>
+  const $ = id => document.getElementById(id)
+  let orphans = []
+  let allTitles = []
+  let current = null
+  let suggestions = []
+
+  async function init() {
+    try {
+      const audit = await ObsidianShell.auditWiki()
+      orphans = audit.orphans || []
+      const notes = await ObsidianShell.listNotes()
+      allTitles = notes.map(n => n.title)
+      $('count').textContent = `${orphans.length} orphan${orphans.length !== 1 ? 's' : ''}`
+      $('conn').className = 'conn ok'; $('conn').textContent = 'ready'
+      renderList()
+      if (!orphans.length) { $('main').innerHTML = '<div class="empty">🎉 No orphan notes — every note is linked!</div>' }
+    } catch (e) { $('conn').className = 'conn wait'; $('conn').textContent = 'error'; $('count').textContent = 'error' }
+  }
+
+  function renderList() {
+    $('list').innerHTML = orphans.map(o => `<div class="orphan ${current === o ? 'active' : ''}" onclick="selectOrphan('${o.replace(/'/g,"\\'")}')"><span class="ic">📄</span><span class="t">${o}</span></div>`).join('')
+  }
+
+  async function selectOrphan(title) {
+    current = title
+    suggestions = []
+    renderList()
+    $('main').innerHTML = '<div class="empty"><span class="spin"></span> fetching note + asking LLM for link suggestions…</div>'
+    try {
+      // fetch the orphan's content
+      const note = await ObsidianShell.getNote(title)
+      const body = (note.body || note.content || '').slice(0, 600)
+      // ask the LLM to suggest links
+      const q = `The note "${title}" is currently an orphan (no links). Its content:\n"""${body}"""\n\nSuggest 3 existing notes it should link to. For each, give: (1) the exact note title, (2) a short sentence I could append that naturally includes [[that title]]. Format:\nTARGET: <title>\nSENTENCE: <sentence with [[title]]>\nTARGET: <title>\nSENTENCE: <sentence>\nTARGET: <title>\nSENTENCE: <sentence>`
+      const res = await ObsidianShell.queryWiki(q)
+      // parse the LLM response
+      suggestions = parseSuggestions(res.answer || '')
+      renderDetail(note, res.answer)
+    } catch (e) { $('main').innerHTML = `<div class="empty">error: ${e.message}</div>` }
+  }
+
+  function parseSuggestions(text) {
+    const out = []
+    const re = /TARGET:\s*(.+?)\n\s*SENTENCE:\s*(.+?)(?=\n\s*TARGET:|$)/gs
+    let m
+    while ((m = re.exec(text)) !== null) {
+      const target = m[1].trim().replace(/^\[\[|\]\]$/g, '')
+      const sentence = m[2].trim()
+      // verify the target exists
+      const exists = allTitles.find(t => t.toLowerCase() === target.toLowerCase())
+      if (exists && exists !== current) out.push({ target: exists, sentence, applied: false })
+    }
+    return out
+  }
+
+  function renderDetail(note, rawAnswer) {
+    const body = (note.body || note.content || '').slice(0, 300)
+    let html = `<div class="note-card">
+      <h2>${note.title}</h2>
+      <div class="meta">orphan · ${note.stats?.words || 0} words · 0 links</div>
+      <div class="preview">${esc(body)}…</div>
+      <div class="actions">
+        <button class="btn sec" onclick="ObsidianShell.openNote('${note.title.replace(/'/g,"\\'")}')">Open in shell</button>
+        <button class="btn" onclick="selectOrphan('${note.title.replace(/'/g,"\\'")}')">↻ Re-suggest</button>
+      </div>
+    </div>`
+    if (!suggestions.length) {
+      html += `<div class="empty">The LLM didn't return parseable suggestions. The raw answer:</div><div class="note-card"><div class="preview" style="max-height:200px">${esc(rawAnswer)}</div></div>`
+    } else {
+      html += `<h3 style="font-size:11px;color:#a78bfa;text-transform:uppercase;margin-bottom:10px">LLM-suggested links (${suggestions.length})</h3>`
+      html += suggestions.map((s, i) => `<div class="sugg ${s.applied ? 'applied' : ''}" id="sugg-${i}">
+        <div class="target" onclick="ObsidianShell.openNote('${s.target.replace(/'/g,"\\'")}')">${s.target}</div>
+        <div class="reason">Suggested sentence: <code>${esc(s.sentence)}</code></div>
+        <div class="apply">
+          <input value="${esc(s.sentence)}" id="edit-${i}" />
+          <button class="btn" onclick="applyLink(${i})">Append link</button>
+        </div>
+      </div>`).join('')
+    }
+    $('main').innerHTML = html
+  }
+
+  async function applyLink(i) {
+    const s = suggestions[i]
+    const edited = $('edit-' + i).value
+    try {
+      // fetch full note, append the sentence, save
+      const note = await ObsidianShell.getNote(current)
+      const content = (note.content || '') + '\n\n' + edited + '\n'
+      await ObsidianShell.saveNote(note.id, content)
+      s.applied = true
+      // mark in the list
+      const el = $('sugg-' + i); if (el) el.classList.add('applied')
+    } catch (e) { alert('Failed: ' + e.message) }
+  }
+
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+  init()
+</script>
+</body>
+</html>
